@@ -39,50 +39,51 @@ ul{padding-left:20px;margin:6px 0}
 </style>
 </head>
 <body><div class="wrap">
-<h1>報價單自動填入</h1>
-<div class="ver">版本 <b id="ver">1.0.3</b> <button class="sm" id="upd">更新版本</button> <span id="updmsg"></span></div>
+<h1 data-t="title">報價單自動填入</h1>
+<div class="ver"><span data-t="ver">版本</span> <b id="ver">1.0.4</b> <button class="sm" id="upd" data-t="upd">更新版本</button> <button class="sm" id="lang">日本語</button> <span id="updmsg"></span></div>
 
 <div class="card">
-  <h2>① 放檔案</h2>
-  <label class="file" id="lp"><b>台灣本社採購單價表（必填）</b><span>例：2026採購10月份單價表.xlsx</span><input type="file" id="fp" accept=".xlsx,.xls"></label>
-  <label class="file" id="lq"><b>客戶報價單（必填，要有「計算表」分頁）</b><span>例：RC2026120101A … 成本分析及報價單.xlsx</span><input type="file" id="fq" accept=".xlsx"></label>
-  <label class="file" id="lv"><b>下包報價（選填，可一次選好幾家）</b><span>有提供才會填焊接、測試、管理、交通住宿；同一項有好幾家時填最便宜的、標黃，其他家列在出處檔</span><input type="file" id="fv" accept=".xlsx" multiple></label>
-  <div class="msg">檔案只在這台電腦的瀏覽器裡處理，不會上傳到任何地方。</div>
+  <h2 data-t="h1">① 放檔案</h2>
+  <label class="file" id="lp"><b data-t="fp">台灣本社採購單價表（必填）</b><span data-t="fpx">例：2026採購10月份單價表.xlsx</span><input type="file" id="fp" accept=".xlsx,.xls"></label>
+  <label class="file" id="lq"><b data-t="fq">客戶報價單（必填，要有「計算表」分頁）</b><span data-t="fqx">例：RC2026120101A … 成本分析及報價單.xlsx</span><input type="file" id="fq" accept=".xlsx"></label>
+  <label class="file" id="lv"><b data-t="fv">下包報價（選填，可一次選好幾家）</b><span data-t="fvx">有提供才會填焊接、測試、管理、交通住宿；同一項有好幾家時填最便宜的、標黃，其他家列在出處檔</span><input type="file" id="fv" accept=".xlsx" multiple></label>
+  <div class="msg" data-t="local">檔案只在這台電腦的瀏覽器裡處理，不會上傳到任何地方。</div>
 </div>
 
 <div class="card">
-  <h2>② 參數（預設值，可改）</h2>
+  <h2 data-t="h2">② 參數（預設值，可改）</h2>
   <div class="grid">
-    <div>匯率（台幣→日圓）</div><input id="p_rate" type="number" step="0.01" value="5">
-    <div>運費・稅</div><input id="p_ship" type="number" step="0.01" value="1.25">
-    <div>報價倍率（檔案裡已有就沿用檔案的）</div><input id="p_mult" type="number" step="0.01" value="1.4">
-    <div>Support 報價（24m 一個點）</div><input id="p_support" type="number" step="1000" value="80000">
-    <div>設計成本（25A 以下，每點）</div><input id="p_design" type="number" step="1000" value="196000">
+    <div data-t="rate">匯率（台幣→日圓）</div><input id="p_rate" type="number" step="0.01" value="5">
+    <div data-t="ship">運費・稅</div><input id="p_ship" type="number" step="0.01" value="1.25">
+    <div data-t="mult">報價倍率（檔案裡已有就沿用檔案的）</div><input id="p_mult" type="number" step="0.01" value="1.4">
+    <div data-t="sup">Support 報價（24m 一個點）</div><input id="p_support" type="number" step="1000" value="80000">
+    <div data-t="des">設計成本（25A 以下，每點）</div><input id="p_design" type="number" step="1000" value="196000">
   </div>
-  <div class="msg">這些值會寫進計算表上方（X9〜Z13），之後在 Excel 裡改一格，整張表會跟著變。</div>
+  <div class="msg" data-t="pnote">這些值會寫進計算表上方（X9〜Z13），之後在 Excel 裡改一格，整張表會跟著變。</div>
 </div>
 
 <div class="card">
-  <button class="go" id="go" disabled>③ 自動填入</button>
+  <button class="go" id="go" disabled data-t="go">③ 自動填入</button>
   <div class="msg" id="msg"></div>
   <div id="out" hidden>
     <div class="sum" id="sum"></div>
     <div class="dl" id="dl"></div>
-    <details><summary>怎麼看結果</summary>
-      <ul>
+    <details><summary data-t="how">怎麼看結果</summary>
+      <ul data-t="howl" data-html="1">
         <li>只填「計算表」原本空白的格子，已經有值的不會蓋掉。</li>
         <li><b class="warn">黃底</b>：單價表有好幾筆（先填最新日期），或好幾家下包（先填最便宜），其他候選在出處檔。</li>
         <li><b class="bad">紅底</b>：找不到，請人工填。原因直接寫在那一列的 R 欄（備考），出處檔「找不到」分頁也有整理。</li>
         <li>N 欄（単価）空白的會接到報價欄（=AA），已經有東西的不動。</li>
         <li>新填的格子沿用原本表格的字型和數字格式。</li>
         <li>出處檔「參考資料」一欄寫廠商、品名、單價、日期、採購單號和單價表第幾列，可以回單價表核對。</li>
+        <li>出處檔「寫法對照表」：客戶的寫法 → 我方單價表品名，同一種寫法只列一次；「判斷基準」分頁寫怎麼判斷（中日文）。</li>
       </ul>
     </details>
   </div>
 </div>
 
-<details class="card"><summary>填入規則（照 12/1 報價教學）</summary>
-<ul>
+<details class="card"><summary data-t="rules">填入規則（照 12/1 報價教學）</summary>
+<ul data-t="rulesl" data-html="1">
   <li>多種後綴時：BA/EP 選「無縫」→ 厚度選台灣最常買的那種 → 最新日期</li>
   <li>Pipe：用尺寸＋材質＋BA/EP/AP 找 Tube/Pipe（單位 M）→ 台灣價 × 匯率 × 運費稅 ＝ 日本成本 → × 倍率 ＝ 報價</li>
   <li>Fittings：BA/AP 抓 Union × 4；EP 抓 Gland＋Nut＋Gasket 各 × 3；3/4" 以上再加 90° Elbow × 6</li>
@@ -97,7 +98,44 @@ ul{padding-left:20px;margin:6px 0}
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="engine.js"></script>
 <script>
-const VERSION = '1.0.3';
+const VERSION = '1.0.4';
+const JA = {
+  ver: 'バージョン', upd: '更新', title: '見積書 自動入力', h1: '① ファイルを入れる',
+  fp: '台湾本社 購入単価表（必須）', fpx: '例：2026採購10月份單價表.xlsx',
+  fq: '客先見積書（必須・「計算表」シートが必要）', fqx: '例：RC2026120101A … 成本分析及報價單.xlsx',
+  fv: '下請け見積（任意・複数選択可）', fvx: 'ある場合のみ溶接・試験・管理・交通宿泊を入力。同じ項目に複数社ある場合は最安を入れて黄色、他社は出典ファイルに記載',
+  local: 'ファイルはこのパソコンのブラウザ内だけで処理し、どこにもアップロードしません。',
+  h2: '② パラメータ（初期値・変更可）', rate: '為替（台湾元→円）', ship: '運賃・税', mult: '見積倍率（ファイルに設定済みならそちらを使用）',
+  sup: 'Support 見積（24m 1点あたり）', des: '設計原価（25A 以下・1点あたり）',
+  pnote: 'この値は計算表の上（X9〜Z13）に書き込まれます。Excel で1セル変えれば表全体が連動します。',
+  go: '③ 自動入力', how: '結果の見方', rules: '入力ルール（12/1 見積勉強会のとおり）',
+  howl: `<li>「計算表」の空欄だけに入力。値があるセルは上書きしません。</li>
+        <li><b class="warn">黄色</b>：単価表に複数件（購入日が最新のものを採用）、または下請けが複数社（最安を採用）。他の候補は出典ファイルに。</li>
+        <li><b class="bad">赤</b>：見つからない。手入力してください。理由はその行の R 列（備考）と出典ファイル「找不到」シートに。</li>
+        <li>N 列（単価）が空欄なら見積欄（=AA）につなぎます。既に入っているものは触りません。</li>
+        <li>新しく入れたセルは元の表のフォント・数値書式に合わせます。</li>
+        <li>出典ファイル「參考資料」列：メーカー・品名・単価・日付・発注番号・単価表の行番号。単価表で照合できます。</li>
+        <li>出典ファイル「寫法對照表」：客先の書き方 → 当社単価表の品名（同じ書き方は1行）。「判斷基準」シートに判断基準（中・日）。</li>`,
+  rulesl: `<li>品名の後ろの違い：BA/EP はシームレス（無縫）→ 肉厚は台湾で最も多く購入しているもの → 最新日付</li>
+  <li>Pipe：サイズ＋材質＋BA/EP/AP で Tube/Pipe（単位 M）を検索 → 台湾価格 × 為替 × 運賃税 ＝ 日本原価 → × 倍率 ＝ 見積</li>
+  <li>Fittings：BA/AP は Union × 4、EP は Gland＋Nut＋Gasket 各 × 3、3/4" 以上は 90° Elbow × 6 を追加</li>
+  <li>Support：24m の点は固定値、他の長さはメートル換算</li>
+  <li>設計：25A 以下は基準値、それ以上は A 数に比例（50A × 2、100A × 4）</li>
+  <li>溶接・試験・管理・交通宿泊：下請け見積がある場合のみ。複数社なら最安</li>
+  <li>単価は「單價」列（税抜）を使用</li>`
+};
+const ZH = {};
+document.querySelectorAll('[data-t]').forEach(el => { ZH[el.dataset.t] = el.dataset.html ? el.innerHTML : el.textContent; });
+let LANG = 'zh';
+try { LANG = localStorage.getItem('lang') || (navigator.language.startsWith('ja') ? 'ja' : 'zh'); } catch (e) {}
+const T = (zh, ja) => LANG === 'ja' ? ja : zh;
+function applyLang() {
+  const d = LANG === 'ja' ? JA : ZH;
+  document.querySelectorAll('[data-t]').forEach(el => { const v = d[el.dataset.t]; if (v == null || el.closest('label.ok') && el.tagName === 'SPAN') return; if (el.dataset.html) el.innerHTML = v; else el.textContent = v; });
+  document.documentElement.lang = LANG === 'ja' ? 'ja' : 'zh-Hant';
+  document.title = d.title;
+  document.getElementById('lang').textContent = LANG === 'ja' ? '中文' : '日本語';
+}
 const $ = id => document.getElementById(id);
 const files = {};
 function bind(inp, lab, key) {
@@ -107,6 +145,8 @@ function bind(inp, lab, key) {
     $('go').disabled = !(files.p && files.q);
   });
 }
+document.getElementById('lang').addEventListener('click', () => { LANG = LANG === 'ja' ? 'zh' : 'ja'; try { localStorage.setItem('lang', LANG); } catch (e) {} applyLang(); });
+applyLang();
 bind('fp', 'lp', 'p'); bind('fq', 'lq', 'q'); bind('fv', 'lv', 'v');
 const buf = f => f.arrayBuffer().then(b => new Uint8Array(b));
 const tick = () => new Promise(r => setTimeout(r, 30));
@@ -116,46 +156,46 @@ $('go').addEventListener('click', async () => {
   const msg = t => { $('msg').className = 'msg'; $('msg').textContent = t; };
   try {
     const cfg = {}; for (const k of ['rate', 'ship', 'mult', 'support', 'design']) cfg[k] = +$('p_' + k).value || E.DEFAULTS[k];
-    msg('讀取台灣單價表…'); await tick();
+    msg(T('讀取台灣單價表…', '台湾単価表を読み込み中…')); await tick();
     const items = E.loadPriceTable(XLSX, await buf(files.p));
-    msg('讀取報價單計算表…（單價表 ' + items.length + ' 筆）'); await tick();
+    msg(T('讀取報價單計算表…（單價表 ' + items.length + ' 筆）', '計算表を読み込み中…（単価表 ' + items.length + ' 件）')); await tick();
     const qd = await buf(files.q);
     const calc = E.readCalc(XLSX, qd);
-    if (!calc.settingsFree) throw new Error('計算表 X9〜Z13 已經有東西，第一版需要這幾格空著放參數');
+    if (!calc.settingsFree) throw new Error(T('計算表 X9〜Z13 已經有東西，需要這幾格空著放參數', '計算表 X9〜Z13 に既に値があります。パラメータ用に空けてください'));
     let vendor = null;
     for (const f of files.v || []) vendor = E.readVendor(XLSX, await buf(f), f.name, vendor);
-    msg('比對中…'); await tick();
+    msg(T('比對中…', '照合中…')); await tick();
     const p = E.plan(calc, items, vendor);
-    msg('寫入 Excel…'); await tick();
+    msg(T('寫入 Excel…', 'Excel に書き込み中…')); await tick();
     const out = await E.writeBack(JSZip, qd, p.writes, E.settingsWrites(calc, cfg));
     const src = E.sourceBook(XLSX, p.log);
     const base = files.q.name.replace(/\.xlsx$/i, '');
     const url1 = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     const url2 = URL.createObjectURL(new Blob([src], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     const c = p.count;
-    const multNote = (calc.aa16 != null && calc.aa16 !== '' && +calc.aa16 !== cfg.mult) ? `<div class="warn" style="font-size:15px">檔案裡的報價倍率是 ${calc.aa16}，沿用檔案的（要改請改計算表 AA16）</div>` : '';
-    $('sum').innerHTML = `<div class="ok">填入 <span class="n">${c.filled}</span> 格</div>` +
-      `<div class="warn">多筆、已取最新 <span class="n">${c.multi}</span> 格</div>` +
-      `<div class="bad">找不到 <span class="n">${c.notfound}</span> 格（紅底）</div>` +
-      `<div style="color:var(--sub);font-size:15px">已有值、沒覆蓋 ${c.skipped} 格${vendor ? '' : '・沒放下包報價，人工費欄空著'}</div>` + multNote;
-    $('dl').innerHTML = `<a href="${url1}" download="${base}_自動填入.xlsx">下載填好的報價單</a>` +
-      `<a class="alt" href="${url2}" download="${base}_出處與待確認.xlsx">下載出處與待確認清單</a>`;
-    $('out').hidden = false; msg('完成。');
+    const multNote = (calc.aa16 != null && calc.aa16 !== '' && +calc.aa16 !== cfg.mult) ? `<div class="warn" style="font-size:15px">${T(`檔案裡的報價倍率是 ${calc.aa16}，沿用檔案的（要改請改計算表 AA16）`, `ファイルの見積倍率 ${calc.aa16} を使用（変更は計算表 AA16）`)}</div>` : '';
+    $('sum').innerHTML = `<div class="ok">${T('填入', '入力')} <span class="n">${c.filled}</span> ${T('格', 'セル')}</div>` +
+      `<div class="warn">${T('多筆、已取一筆', '複数候補から1件採用')} <span class="n">${c.multi}</span> ${T('格', 'セル')}</div>` +
+      `<div class="bad">${T('找不到', '見つからない')} <span class="n">${c.notfound}</span> ${T('格（紅底）', 'セル（赤）')}</div>` +
+      `<div style="color:var(--sub);font-size:15px">${T('已有值、沒覆蓋', '既存値のため未上書き')} ${c.skipped} ${T('格', 'セル')}${vendor ? '' : T('・沒放下包報價，人工費欄空著', '・下請け見積なしのため工事費欄は空欄')}</div>` + multNote;
+    $('dl').innerHTML = `<a href="${url1}" download="${base}_自動填入.xlsx">${T('下載填好的報價單', '入力済み見積書をダウンロード')}</a>` +
+      `<a class="alt" href="${url2}" download="${base}_出處與待確認.xlsx">${T('下載出處・對照表・判斷基準', '出典・対照表・判断基準をダウンロード')}</a>`;
+    $('out').hidden = false; msg(T('完成。', '完了。'));
   } catch (e) {
-    console.error(e); $('msg').className = 'msg err'; $('msg').textContent = '出錯了：' + e.message;
+    console.error(e); $('msg').className = 'msg err'; $('msg').textContent = T('出錯了：', 'エラー：') + e.message;
   } finally { $('go').disabled = !(files.p && files.q); }
 });
 
 $('upd').addEventListener('click', async () => {
-  $('updmsg').textContent = '檢查中…';
+  $('updmsg').textContent = T('檢查中…', '確認中…');
   try {
     const v = await fetch('version.json', { cache: 'no-store' }).then(r => r.json());
     if (v.version !== VERSION) {
-      $('updmsg').textContent = '有新版 ' + v.version + '，重新載入…';
+      $('updmsg').textContent = T('有新版 ', '新バージョン ') + v.version + T('，重新載入…', '、再読み込み…');
       if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
       location.reload();
-    } else $('updmsg').textContent = '已是最新版';
-  } catch (e) { $('updmsg').textContent = '無法檢查（離線或本機開啟）'; }
+    } else $('updmsg').textContent = T('已是最新版', '最新です');
+  } catch (e) { $('updmsg').textContent = T('無法檢查（離線或本機開啟）', '確認できません（オフラインまたはローカル）'); }
 });
 </script>
 </body>
