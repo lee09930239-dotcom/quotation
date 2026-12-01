@@ -168,16 +168,20 @@
   }
 
   // ---------- 下包報價（選填） ----------
-  function readVendor(XLSX, data) {
+  // 下包報價：可以放好幾個檔。同一個「POU＋項目」有好幾家時，填最便宜的，其他列為候選。
+  // map 可以傳進來累加：readVendor(XLSX, 檔2, '乙.xlsx', readVendor(XLSX, 檔1, '甲.xlsx'))
+  function readVendor(XLSX, data, fileName, map) {
     const wb = XLSX.read(data, { type: 'array' });
-    const map = {};
+    map = map || {};
+    const file = fileName ? fileName.replace(/\.xlsx?$/i, '') : '下包';
     for (const name of wb.SheetNames) {
       const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: null });
       for (let r = 0; r < rows.length; r++) {
         const x = rows[r]; if (!x || !x[0] || !x[3]) continue;
         const price = +x[13]; if (!isFinite(price) || price <= 0) continue;
         const key = String(x[0]).trim() + '|' + String(x[3]).trim();
-        if (!map[key]) map[key] = { price, where: name + ' 第' + (r + 1) + '列' };
+        const list = map[key] || (map[key] = []);
+        if (!list.some(v => v.file === file)) list.push({ price, file, where: file + '／' + name + ' 第' + (r + 1) + '列' });
       }
     }
     return map;
@@ -246,12 +250,16 @@
         if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
         C.filled++; log.push(Object.assign({}, base, { 結果: '填入', 說明: `設計成本 = 25A 基準 × ${k}（${sp.size || '尺寸不明，以 25A 計'} ≈ ${a}A）` }));
       } else if (LABOR.test(row.item)) {
-        const v = vendor && vendor[row.pou + '|' + row.item];
-        if (!v) continue; // 沒提供下包報價就空著
+        let vs = vendor && vendor[row.pou + '|' + row.item];
+        if (!vs) continue; // 沒提供下包報價就空著
+        vs = [].concat(vs).slice().sort((a, b) => a.price - b.price);
+        const v = vs[0], many = vs.length > 1;
         if (row.has.Z) { skip('日本成本欄已有值，未覆蓋'); continue; }
-        writes.push({ cell: 'Z' + r, kind: 'n', v: v.price });
+        writes.push({ cell: 'Z' + r, kind: 'n', v: v.price, mark: many ? 'yellow' : null });
         if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
-        C.filled++; log.push(Object.assign({}, base, { 結果: '填入', 說明: '下包報價', 單價: v.price, 下包檔位置: v.where }));
+        C.filled++; if (many) C.multi++;
+        log.push(Object.assign({}, base, { 結果: many ? '多家下包，已取最便宜' : '填入', 說明: '下包報價', 廠商: v.file, 單價: v.price, 下包檔位置: v.where,
+          其他候選: vs.slice(1).map(o => `${o.price}（${o.where}）`).join('；') }));
       }
 
       function res(c, what) {

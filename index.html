@@ -40,13 +40,13 @@ ul{padding-left:20px;margin:6px 0}
 </head>
 <body><div class="wrap">
 <h1>報價單自動填入</h1>
-<div class="ver">版本 <b id="ver">1.0.1</b> <button class="sm" id="upd">更新版本</button> <span id="updmsg"></span></div>
+<div class="ver">版本 <b id="ver">1.0.2</b> <button class="sm" id="upd">更新版本</button> <span id="updmsg"></span></div>
 
 <div class="card">
   <h2>① 放檔案</h2>
   <label class="file" id="lp"><b>台灣本社採購單價表（必填）</b><span>例：2026採購10月份單價表.xlsx</span><input type="file" id="fp" accept=".xlsx,.xls"></label>
   <label class="file" id="lq"><b>客戶報價單（必填，要有「計算表」分頁）</b><span>例：RC2026120101A … 成本分析及報價單.xlsx</span><input type="file" id="fq" accept=".xlsx"></label>
-  <label class="file" id="lv"><b>下包報價（選填）</b><span>有提供才會填焊接、測試、管理、交通住宿；沒有就空著</span><input type="file" id="fv" accept=".xlsx"></label>
+  <label class="file" id="lv"><b>下包報價（選填，可一次選好幾家）</b><span>有提供才會填焊接、測試、管理、交通住宿；同一項有好幾家時填最便宜的、標黃，其他家列在出處檔</span><input type="file" id="fv" accept=".xlsx" multiple></label>
   <div class="msg">檔案只在這台電腦的瀏覽器裡處理，不會上傳到任何地方。</div>
 </div>
 
@@ -71,7 +71,7 @@ ul{padding-left:20px;margin:6px 0}
     <details><summary>怎麼看結果</summary>
       <ul>
         <li>只填「計算表」原本空白的格子，已經有值的不會蓋掉。</li>
-        <li><b class="warn">黃底</b>：單價表有好幾筆，先填最新日期那筆，其他候選在出處檔。</li>
+        <li><b class="warn">黃底</b>：單價表有好幾筆（先填最新日期），或好幾家下包（先填最便宜），其他候選在出處檔。</li>
         <li><b class="bad">紅底</b>：找不到，請人工填。原因寫在出處檔「待確認」分頁。</li>
         <li>出處檔每一行都有料件編號、廠商、採購單號、日期和「單價表列」，可以回單價表核對。</li>
       </ul>
@@ -86,7 +86,7 @@ ul{padding-left:20px;margin:6px 0}
   <li>Fittings：BA/AP 抓 Union × 4；EP 抓 Gland＋Nut＋Gasket 各 × 3；3/4" 以上再加 90° Elbow × 6</li>
   <li>Support：24m 點放固定值，其他長度按米換算</li>
   <li>設計：25A 以下用基準值，以上按 A 數等比（50A × 2、100A × 4）</li>
-  <li>焊接、測試、管理、交通住宿：只在有放下包報價時才填</li>
+  <li>焊接、測試、管理、交通住宿：只在有放下包報價時才填；好幾家時先填最便宜的</li>
   <li>單價用「單價」欄（未稅），不用含稅單價</li>
 </ul></details>
 </div>
@@ -95,13 +95,13 @@ ul{padding-left:20px;margin:6px 0}
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="engine.js"></script>
 <script>
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
 const $ = id => document.getElementById(id);
 const files = {};
 function bind(inp, lab, key) {
   $(inp).addEventListener('change', e => {
-    const f = e.target.files[0]; if (!f) return;
-    files[key] = f; $(lab).classList.add('ok'); $(lab).querySelector('span').textContent = '✓ ' + f.name;
+    const fs = [...e.target.files]; if (!fs.length) return;
+    files[key] = key === 'v' ? fs : fs[0]; $(lab).classList.add('ok'); $(lab).querySelector('span').textContent = '✓ ' + fs.map(f => f.name).join('、');
     $('go').disabled = !(files.p && files.q);
   });
 }
@@ -120,7 +120,8 @@ $('go').addEventListener('click', async () => {
     const qd = await buf(files.q);
     const calc = E.readCalc(XLSX, qd);
     if (!calc.settingsFree) throw new Error('計算表 X9〜Z13 已經有東西，第一版需要這幾格空著放參數');
-    const vendor = files.v ? E.readVendor(XLSX, await buf(files.v)) : null;
+    let vendor = null;
+    for (const f of files.v || []) vendor = E.readVendor(XLSX, await buf(f), f.name, vendor);
     msg('比對中…'); await tick();
     const p = E.plan(calc, items, vendor);
     msg('寫入 Excel…'); await tick();
