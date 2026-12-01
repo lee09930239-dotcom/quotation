@@ -4,7 +4,8 @@
 (function (root) {
   'use strict';
 
-  const DEFAULTS = { rate: 5, ship: 1.25, mult: 1.4, support: 80000, design: 196000 };
+  const DEFAULTS = { rate: 5, ship: 1.25, mult: 1.5, support: 80000, design: 196000, elbow: 6, prefer: '彰京' };
+  let PREFER = DEFAULTS.prefer; // 優先廠商（會議：看彰京，彰京有日本品牌）
   const CALC_SHEET = '計算表';
   const FIRST_ROW = 18;
 
@@ -61,10 +62,11 @@
       iPO = col('採購單號'), iDate = col('採購日期'), iCur = col('幣別'), iPrice = head.indexOf('單價'),
       iUnit = col('採購單位');
     if (iName < 0 || iPrice < 0) throw new Error('單價表找不到「品名規格」或「單價」欄，請確認是本社採購單價表');
-    const items = [];
+    const items = []; let bad = 0, latest = null;
     for (let r = 1; r < rows.length; r++) {
       const x = rows[r]; if (!x || !x[iName]) continue;
-      const price = +x[iPrice]; if (!isFinite(price) || price <= 0) continue;
+      const price = +x[iPrice]; if (!isFinite(price) || price <= 0) { bad++; continue; }
+      const dt = parseDate(x[iDate]); if (dt && (!latest || dt > latest)) latest = dt;
       const name = String(x[iName]).replace(/\s+/g, ' ').trim();
       items.push({
         row: r + 1, code: x[iCode], name, spec: x[iSpec] || '', vendor: x[iShort] || '', po: x[iPO] || '',
@@ -72,6 +74,7 @@
         _n: ' ' + name.toUpperCase() + ' '
       });
     }
+    items.badPrice = bad; items.latest = latest;
     return items;
   }
 
@@ -92,8 +95,10 @@
     return n.includes(' ' + mat.toUpperCase());
   }
   function finMatch(it, fin) { return fin ? it._n.includes(' ' + fin + ' ') : true; }
+  // 排序：優先廠商（彰京）在前 → 日期新的在前
+  const isPref = it => !!PREFER && String(it.vendor).includes(PREFER);
   function pick(cands) {
-    cands.sort((a, b) => (b.date || 0) - (a.date || 0) || b.row - a.row);
+    cands.sort((a, b) => (isPref(b) - isPref(a)) || (b.date || 0) - (a.date || 0) || b.row - a.row);
     return cands;
   }
 
@@ -113,6 +118,7 @@
     const best = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
     if (best) { c = c.filter(it => th(it) === best); notes.push(best + '（最常買，' + cnt[best] + ' 筆）'); }
     c = pick(c);
+    if (c.length && isPref(c[0])) notes.push(PREFER + '優先');
     const rest = all.filter(it => !c.includes(it));
     const out = c.concat(pick(rest));
     out.rule = notes.join('、'); out.same = c.length;
@@ -206,7 +212,7 @@
       });
     }
     // 參數區空著、或是之前用這個工具寫進去的（可以重跑）
-    const settingsFree = /【參數】|【自動填入設定】/.test(String(val(9, 23) || '')) || [9, 10, 11, 12, 13].every(r => !filled(r, 23) && !filled(r, 25));
+    const settingsFree = /【參數】|【自動填入設定】/.test(String(val(9, 23) || '')) || [9, 10, 11, 12, 13, 14].every(r => !filled(r, 23) && !filled(r, 25));
     let note = 'empty';
     for (let r = 16; r <= 30 && note !== 'other'; r++) for (let c = 28; c <= 31; c++) {
       const v = val(r, c); if (v == null || v === '') continue;
@@ -227,6 +233,21 @@
     let h5 = '';
     try { const wb = XLSX.read(data, { type: 'array', sheetRows: 6 }); for (const n of wb.SheetNames) { const c = wb.Sheets[n].H5; if (c && c.v) { h5 = c.v; break; } } } catch (e) {}
     return systemOf(fileName, h5);
+  }
+
+  // ---------- 防呆：跑之前／寫之前檢查，回傳要提醒的事 ----------
+  function checks(o) {
+    const w = [];
+    if (o.cfg && (o.cfg.mult < 1.2 || o.cfg.mult > 2)) w.push(`報價倍率是 ${o.cfg.mult}，平常在 1.4〜1.5。確定嗎？`);
+    if (o.items && o.items.latest) {
+      const days = Math.round((Date.now() - o.items.latest) / 864e5);
+      if (days > 92) w.push(`單價表最新一筆是 ${fmtDate(o.items.latest)}（${days} 天前），超過 3 個月。要不要先跟台灣要新的單價表？`);
+    }
+    if (o.items && o.items.badPrice) w.push(`單價表有 ${o.items.badPrice} 筆單價是 0 或負數，已經略過不用。`);
+    if (o.skippedVendor && o.skippedVendor.length) w.push(`這幾個下包檔的工程類型跟報價單（${o.system}）不同，不會用：${o.skippedVendor.join('、')}`);
+    if (o.gaps && o.gaps.length) w.push(`有 ${o.gaps.length} 個品項同一家廠商的價格前後差超過 30%（例：${o.gaps.slice(0, 3).map(g => `${g.廠商} ${g.品名} ${g.最低}〜${g.最高}`).join('；')}）。已照規則取彰京／最新的價格，清單在出處檔「價格差異」分頁。`);
+    if (o.calc && !o.calc.rows.length) w.push('計算表裡沒有讀到任何 POU 列（A 欄從第 18 列開始），請確認檔案。');
+    return w;
   }
 
   // ---------- 下包報價（選填） ----------
@@ -252,11 +273,13 @@
   // ---------- 決定每一格要填什麼 ----------
   const LABOR = /^(Labor for welding|Labor for welding and\/or connecting|Labor for testing|Labor for construction|Management Fee|Travel\/Accommodation)$/;
 
-  function plan(calc, items, vendor) {
+  function plan(calc, items, vendor, cfg) {
+    cfg = Object.assign({}, DEFAULTS, cfg || {});
+    PREFER = cfg.prefer;
     const writes = [];   // {cell, kind:'n'|'f'|'s', v, mark:'red'|'yellow'}
     const log = [];      // 出處
     const C = { filled: 0, multi: 0, notfound: 0, skipped: 0, guess: 0 };
-    const RATE = '$Z$10', SHIP = '$Z$11', MULT = '$AA$16', SUP = '$Z$12', DES = '$Z$13';
+    const RATE = '$Z$10', SHIP = '$Z$11', MULT = '$AA$16', SUP = '$Z$12', DES = '$Z$13', ELB = '$Z$14';
     const src = (it) => it ? { 料件編號: it.code, 品名規格: it.name, 單價表規格: it.spec, 廠商: it.vendor, 採購單號: it.po, 採購日期: fmtDate(it.date), 幣別: it.cur, 單價: it.price, 單位: it.unit, 單價表列: it.row } : {};
     const others = (c) => c.slice(1, 6).map(it => `${it.price}（${it.vendor} ${fmtDate(it.date)} 第${it.row}列）`).join('；');
 
@@ -302,7 +325,7 @@
         if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `X${r}*${RATE}*${SHIP}` });
         if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
         C.filled++; if (c.same > 1) C.multi++;
-        log.push(Object.assign({}, base, { 結果: c.same > 1 ? '多筆，已取最新' : '填入', 說明: '每米台灣價' + (c.rule ? '（選 ' + c.rule + '）' : ''), 其他候選: others(c) }, src(c[0])));
+        log.push(Object.assign({}, base, { 結果: c.same > 1 ? '多筆，已取一筆' : '填入', 說明: '每米台灣價' + (c.rule ? '（選 ' + c.rule + '）' : ''), 其他候選: others(c) }, src(c[0])));
       } else if (row.item === 'Fittings') {
         if (row.has.X) { skip('台灣價格欄已有值，未覆蓋'); continue; }
         if (!sp.size || !/^(BA|AP|EP)$/.test(sp.fin) || sp.reducer) { mark(sp.reducer ? '異徑管，請人工判斷' : '非 BA/AP/EP，規則未定'); continue; }
@@ -315,7 +338,7 @@
           parts.push(['Union', findPart(items, sp, 'UNION', { anyFin: true }), 4]);
         }
         const iv = inchValue(sp.size);
-        if (iv != null && iv >= 0.75) parts.push(['90° Elbow', findPart(items, sp, 'ELBOW', { exclude: /45度|REDUCING|TEE|SWG|PT/ }), 6]);
+        if (iv != null && iv >= 0.75) parts.push(['90° Elbow', findPart(items, sp, 'ELBOW', { exclude: /45度|REDUCING|TEE|SWG|PT/ }), ELB]);
         const miss = parts.filter(p => !p[1].length).map(p => p[0]);
         if (miss.length) { mark(`單價表找不到 ${sp.size} ${sp.mat || ''} ${sp.fin} 的 ${miss.join('、')}`, parts); continue; }
         const f = parts.map(p => `${p[1][0].price}*${p[2]}`).join('+');
@@ -324,7 +347,7 @@
         if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `X${r}*Y${r}*${RATE}*${SHIP}` });
         if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
         C.filled++; if (parts.some(p => p[1].length > 1)) C.multi++;
-        for (const p of parts) log.push(Object.assign({}, base, { 結果: p[1].length > 1 ? '多筆，已取最新' : '填入', 說明: `${p[0]} × ${p[2]}`, 其他候選: others(p[1]) }, src(p[1][0])));
+        for (const p of parts) log.push(Object.assign({}, base, { 結果: p[1].length > 1 ? '多筆，已取一筆' : '填入', 說明: `${p[0]} × ${p[2] === ELB ? cfg.elbow + '（Z14 彎頭顆數）' : p[2]}`, 其他候選: others(p[1]) }, src(p[1][0])));
       } else if (row.item === 'Support & piping clamp') {
         if (row.has.AA) { skip('報價欄已有值，未覆蓋'); continue; }
         const len = parseFloat(String(row.len || '').replace(/M$/i, ''));
@@ -352,7 +375,7 @@
 
       function res(c, what) {
         C.filled++; if (c.length > 1) C.multi++;
-        log.push(Object.assign({}, base, { 結果: c.length > 1 ? '多筆，已取最新' : '填入', 說明: what, 其他候選: others(c) }, src(c[0])));
+        log.push(Object.assign({}, base, { 結果: c.length > 1 ? '多筆，已取一筆' : '填入', 說明: what, 其他候選: others(c) }, src(c[0])));
       }
       function mark(why, parts, cmp) {
         C.notfound++;
@@ -369,7 +392,16 @@
       curItem = row.item; writes.push({ cell: 'N' + row.r, kind: 'f', v: 'AA' + row.r });
     }
     writes.push = _push;
-    return { writes, log, count: C };
+    // 同廠商・同品名，價格差超過 30% 的（用到的那幾筆才檢查）
+    const grp = new Map(); for (const it of items) { const k = it.vendor + '|' + it.name; (grp.get(k) || grp.set(k, []).get(k)).push(it.price); }
+    const gaps = new Map();
+    for (const l of log) {
+      if (l.廠商 == null || !l.品名規格) continue;
+      const ps = grp.get(l.廠商 + '|' + l.品名規格) || []; if (ps.length < 2) continue;
+      const lo = Math.min(...ps), hi = Math.max(...ps);
+      if (hi / lo > 1.3 && !gaps.has(l.廠商 + '|' + l.品名規格)) gaps.set(l.廠商 + '|' + l.品名規格, { 廠商: l.廠商, 品名: l.品名規格, 最低: lo, 最高: hi, 用了: l.單價 });
+    }
+    return { writes, log, count: C, gaps: [...gaps.values()] };
   }
 
   // ---------- 寫回 xlsx（只改計算表的格子，其他全部原樣保留） ----------
@@ -481,11 +513,11 @@
     const w = [];
     if (calc.settingsFree) {
       w.push({ cell: 'X9', kind: 's', v: '【參數】改這裡，整張表跟著變', st: 'title' });
-      const L = [['X10', '匯率（台幣→日圓）', 'Z10', cfg.rate, 'dec'], ['X11', '運費・稅', 'Z11', cfg.ship, 'dec'], ['X12', 'Support（24m／點）', 'Z12', cfg.support, 'num'], ['X13', '設計成本（≦25A／點）', 'Z13', cfg.design, 'num']];
+      const L = [['X10', '匯率（台幣→日圓）', 'Z10', cfg.rate, 'dec'], ['X11', '運費・稅', 'Z11', cfg.ship, 'dec'], ['X12', 'Support（24m／點）', 'Z12', cfg.support, 'num'], ['X13', '設計成本（≦25A／點）', 'Z13', cfg.design, 'num'], ['X14', '彎頭顆數（3/4"以上／點）', 'Z14', cfg.elbow, 'num']];
       for (const [a, t, b, v, f] of L) { w.push({ cell: a, kind: 's', v: t, st: 'text' }); w.push({ cell: b, kind: 'n', v, st: f }); }
       w.push({ cell: 'Z16', kind: 's', v: '報價倍率', st: 'text' });
     }
-    if (calc.aa16 == null || calc.aa16 === '') w.push({ cell: 'AA16', kind: 'n', v: cfg.mult, st: 'dec' });
+    w.push({ cell: 'AA16', kind: 'n', v: cfg.mult, st: 'dec' }); // 網頁填多少就用多少
     // 右邊說明欄（AC16〜）：空的、或是原本那張 Fitting／設計費的小表，就換成整理過的規則
     if (calc.noteArea !== 'other') {
       for (let r = 16; r <= 30; r++) for (const c of ['AC', 'AD', 'AE', 'AF']) w.push({ cell: c + r, kind: 'del' });
@@ -498,9 +530,9 @@
     '① 日本成本 ＝ 台灣價格 × 匯率(Z10) × 運費・稅(Z11)',
     '② 報價 ＝ 日本成本 × 報價倍率(AA16)；N 単価 ＝ 報價',
     '③ Pipe：同尺寸・材質・BA/EP/AP，Hookup 一律無縫',
-    '　　厚度取台灣最常買的；同品名取最新採購日',
+    '　　厚度取台灣最常買的；彰京優先，再取最新採購日',
     '④ Fittings：BA/AP ＝ Union × 4；EP ＝ (Gland＋Nut＋Gasket) × 3',
-    '　　3/4" 以上再加 90° Elbow × 6',
+    '　　3/4" 以上再加 90° Elbow × 彎頭顆數(Z14)',
     '⑤ Support：24m 點 ＝ Z12，其他長度按米換算',
     '⑥ 設計：25A 以下 ＝ Z13；以上按 A 數等比（50A × 2、100A × 4）',
     '⑦ 焊接・測試・管理・交通住宿 ＝ 同工程類型的下包報價（多家取最便宜）',
@@ -509,76 +541,118 @@
     '⑩ 每格的出處、比對的儲存格、對照表、判斷基準 → 另一個「出處」Excel'
   ];
 
-  // 寫法對照表：客戶的寫法 → 我方單價表的品名，同一種寫法只列一次
+  // 問題分類：找不到／推測的原因分大類，同一類問一次就好
+  const CATS = {
+    A: ['A 非不鏽鋼 BA/AP/EP 材質', '這些不是不鏽鋼 BA/AP/EP 的材質（SGP、HIVP、PFA、Nylon、PE、Flex…），台灣單價表沒有。管和接頭要用什麼單價？Fittings 要怎麼算？'],
+    B: ['B 單價表沒有這個尺寸', '下面這些尺寸台灣沒有採購紀錄。要另外詢價，還是用相近尺寸推算？'],
+    C: ['C 異徑管／雙套管', '異徑管、雙套管（內管 × 外管）要怎麼算？內外管分開算再相加可以嗎？'],
+    D: ['D 配件缺一部分', '管有找到，但部分接頭單價表沒有（例：A 尺寸 BA 的 Union、1/2" EP 的 Gasket）。A 尺寸 BA 是不是用焊接、不需要 Union？缺的接頭用什麼價格？'],
+    E: ['E STICK 特殊閥件', '這些閥件組（EVANS、Aptech 調壓閥、Penetration、1" 隔膜閥…）單價表沒有對應，要用什麼價格？'],
+    F: ['F STICK 底下的 Pipe', 'STICK（閥件組）底下 1M 的 Pipe 要怎麼算？照閥件的尺寸和等級（HIGH PURITY 用 EP，其他用 BA）算可以嗎？'],
+    G: ['G STICK 閥件推測（待確認）', 'STICK 閥件價格是拆零件推算的：HIGH PURITY → EP＋VCR、其他 → BA＋SWG、壓力錶一律 1/4"。這樣的對應對嗎？'],
+    H: ['H 其他', '長度或資料不足，無法計算。']
+  };
+  function catOf(l) {
+    const w = String(l.說明 || ''), s = String(l.計算表規格 || '');
+    if (l.結果 === '推測・待確認') return 'G';
+    if (l.結果 !== '找不到') return '';
+    if (/EVANS|Aptech|Penetration|沒有對應/.test(w) || /^STICK：單價表找不到/.test(w)) return 'E';
+    if (/STICK 的 Pipe/.test(w)) return 'F';
+    if (/異徑|雙套/.test(w)) return 'C';
+    if (/非 BA\/AP\/EP/.test(w) || (/SGP|HIVP|PFA|NYLON|\bPE\b|FLEX|CRYO|PVC/i.test(s) && !/SUS3/i.test(s))) return 'A';
+    if (/已找到/.test(w)) return 'D';
+    if (/的管材|的 Union|Gland|Gasket|Elbow/.test(w)) return 'B';
+    return 'H';
+  }
+  const ref = l => l.廠商 == null ? '' : [l.廠商, l.品名規格, l.單價 != null ? l.單價 + ' 元/' + (l.單位 || '') : '', l.採購日期, l.採購單號 ? 'PO ' + l.採購單號 : '', l.單價表列 ? '單價表第 ' + l.單價表列 + ' 列' : (l.下包檔位置 || '')].filter(Boolean).join('｜');
+
+  // 寫法對照表：每一筆都列（找到／找不到／推測），同一種寫法合成一列
   function mapping(log) {
     const m = new Map();
     for (const l of log) {
-      if (l.結果 === '略過' || !/^(Pipe|Fittings)$/.test(l.項目)) continue;
-      const part = l.項目 === 'Fittings' && l.結果 !== '找不到' ? l.說明 : '';
+      if (l.結果 === '略過' || !(/^(Pipe|Fittings)$/.test(l.項目) || /^SUD/i.test(l.項目))) continue;
+      const nf = l.結果 === '找不到', guess = l.結果 === '推測・待確認';
+      const part = !nf && (l.項目 === 'Fittings' || guess) ? l.說明.replace(/（.*$/, '') : '';
       const key = l.項目 + '|' + l.計算表規格 + '|' + part + '|' + (l.品名規格 || l.說明);
       let e = m.get(key);
       if (!e) {
-        const nf = l.結果 === '找不到';
-        e = { 客戶項目: l.項目 + (part ? '（' + part + '）' : ''), 客戶寫法: l.計算表規格,
-          結果: nf ? '找不到' : (/^多/.test(l.結果) ? '多筆取一' : '唯一'),
-          我方品名: nf ? '（單價表沒有）' : l.品名規格, 料件編號: l.料件編號 || '',
-          判斷基準: nf ? l.說明 : judge(l), 出現列數: 0, 計算表列: [] };
+        const c = catOf(l);
+        e = { 狀態: nf ? '找不到' : guess ? '推測' : '找到', 問題分類: c ? CATS[c][0] : '',
+          客戶項目: (/^SUD/i.test(l.項目) ? 'STICK 閥件' : l.項目) + (part ? '（' + part + '）' : ''), 客戶寫法: l.計算表規格,
+          我方品名: nf ? '（單價表沒有）' : l.品名規格,
+          '原因・出處': nf ? l.說明 : judge(l) + '｜' + ref(l), 出現列數: 0, 計算表列: [] };
         m.set(key, e);
       }
-      e.出現列數++; if (e.計算表列.length < 5) e.計算表列.push(l.計算表列);
+      e.出現列數++; if (e.計算表列.length < 6) e.計算表列.push(l.計算表列);
     }
-    return [...m.values()].sort((a, b) => a.客戶項目.localeCompare(b.客戶項目) || String(a.客戶寫法).localeCompare(String(b.客戶寫法)))
-      .map(e => Object.assign(e, { 計算表列: e.計算表列.join('、') + (e.出現列數 > 5 ? '…' : '') }));
+    const ord = { 找不到: 0, 推測: 1, 找到: 2 };
+    return [...m.values()].sort((a, b) => ord[a.狀態] - ord[b.狀態] || a.問題分類.localeCompare(b.問題分類) || a.客戶項目.localeCompare(b.客戶項目) || String(a.客戶寫法).localeCompare(String(b.客戶寫法)))
+      .map(e => Object.assign(e, { 計算表列: e.計算表列.join('、') + (e.出現列數 > 6 ? '…' : '') }));
   }
   function judge(l) {
+    if (l.結果 === '推測・待確認') return l.說明;
     const out = [];
     if (l.項目 === 'Pipe') {
-      out.push('尺寸＋材質＋表面處理相同、單位 M 的 Tube/Pipe');
+      out.push('尺寸・材質・BA/EP/AP 相同的管（每 M）');
       const r = (l.說明.match(/選 (.*)）$/) || [])[1]; if (r) out.push('選 ' + r);
-    } else out.push(l.說明 + '：' + (/Union|Nut|Gasket/.test(l.說明) ? '尺寸＋材質相同（這類配件品名不寫 BA/EP，不比）' : '尺寸＋材質＋表面處理相同'));
-    if (/^多/.test(l.結果)) out.push('同品名取最新採購日期 ' + (l.採購日期 || ''));
+    } else out.push(l.說明.replace(/（Z14.*）/, '') + '：' + (/Union|Nut|Gasket/.test(l.說明) ? '尺寸・材質相同' : '尺寸・材質・BA/EP 相同'));
+    if (/^多/.test(l.結果)) out.push('好幾筆，取' + (String(l.廠商).includes(PREFER) ? PREFER + '的' : '') + '最新 ' + (l.採購日期 || ''));
     return out.join('；');
   }
+  // 待確認問題總結：每一類一個問題＋缺哪些
+  function questions(log) {
+    const g = {};
+    for (const l of log) {
+      const c = catOf(l); if (!c) continue;
+      const e = g[c] || (g[c] = { rs: new Set(), what: new Map(), rows: [] });
+      if (!e.rs.has(l.計算表列)) { e.rs.add(l.計算表列); if (e.rows.length < 8) e.rows.push(l.計算表列); } else if (c === 'G') continue;
+      const what = c === 'G' ? `${l.計算表規格}` : c === 'A' || c === 'C' || c === 'E' || c === 'F' ? `${l.計算表規格}（${l.項目}）` : String(l.說明).replace(/^單價表找不到 /, '').replace(/（已找到.*$/, '');
+      e.what.set(what, (e.what.get(what) || 0) + 1);
+    }
+    return Object.keys(g).sort().map(c => ({ 分類: CATS[c][0], 要確認的問題: CATS[c][1], 格數: g[c].rs.size,
+      '缺什麼／涉及項目': [...g[c].what.entries()].map(([k, n]) => n > 1 ? `${k} ×${n}` : k).join('\n'), 計算表列例: g[c].rows.join('、') + (g[c].rs.size > 8 ? '…' : '') }));
+  }
   const CRITERIA = [
-    ['1', '客戶寫法怎麼拆', '「1/4"-xxx-SUS316L BA」＝ 尺寸 - xxx - 材質 表面處理。尺寸以 H 欄為準，材質 I 欄、表面處理 J 欄；空白才從 E 欄拆。', '「1/4"-xxx-SUS316L BA」＝ サイズ - xxx - 材質 表面処理。サイズは H 列、材質は I 列、表面処理は J 列を優先し、空欄なら E 列から読み取る。'],
-    ['2', '客戶 Pipe ＝ 我方 Tube/Pipe', '客戶寫 Pipe，單價表可能叫 Tube（英吋）或 Pipe（A 尺寸），兩種都算，單位要是 M。', '客先の Pipe は単価表では Tube（インチ）または Pipe（A サイズ）。どちらも対象、単位は M。'],
-    ['3', 'SUS316 ＝ SUS316L', '客戶寫 SUS316 視同 SUS316L。', '客先の SUS316 は SUS316L とみなす。'],
-    ['4', '有縫／無縫', 'Hookup 一律無縫（Ethan 12/1 確認）。BA/EP 只取品名有「無縫」的。', 'Hookup は全てシームレス（12/1 Ethan 確認）。BA/EP は品名に「無縫」があるものだけ。'],
-    ['5', '厚度（1.0T、1.24T、5S…）', '客戶沒寫厚度。取台灣最常買的那種厚度（例：1/4"・3/8"・1/2" BA＝1.0T，EP 1/2"＝1.24T，1" 以上和 A 尺寸＝5S）。※最常買規則待蘇次長確認', '客先は肉厚を書かない。台湾で最も多く購入している肉厚を採用（例：1/4"・3/8"・1/2" BA＝1.0T、EP 1/2"＝1.24T、1" 以上・A サイズ＝5S）。※要確認'],
-    ['6', '好幾筆時', '同一品名有好幾筆 → 取採購日期最新的那筆（Calvin 12/1 確認）。其他列在「其他候選」。', '同じ品名が複数 → 購入日が最新のものを採用（12/1 Calvin 確認）。他は「其他候選」に。'],
-    ['7', 'Fittings 算法', 'BA/AP：Union × 4。EP：Gland＋Nut＋Gasket 各 × 3。3/4" 以上再加 90° Elbow × 6。', 'BA/AP：Union × 4。EP：Gland＋Nut＋Gasket 各 × 3。3/4" 以上は 90° Elbow × 6 を追加。'],
-    ['8', '配件的 BA/EP', 'Union、Nut、Gasket 品名常不寫 BA/EP，所以只比尺寸和材質；Gland、Elbow 要比 BA/EP。', 'Union・Nut・Gasket は品名に BA/EP がないことが多いのでサイズと材質のみ照合。Gland・Elbow は BA/EP も照合。'],
-    ['9', '尺寸寫法', '1/4" 不會對到 1-1/4"；有「*」「×」的是異徑件，不用。', '1/4" は 1-1/4" に一致させない。「*」「×」入りは異径品なので使わない。'],
-    ['10', '先不自動判斷的', 'EVANS、Aptech 調壓閥、Penetration 等特殊 STICK、雙套管／異徑管、非 BA/AP/EP（SGP、PFA 等）的配件 → 黃底，R 欄寫原因，請人工填。', 'EVANS・Aptech・Penetration 等の特殊 STICK、二重管・異径管、BA/AP/EP 以外（SGP・PFA 等）の継手 → 黄色、R 列に理由、手入力。'],
-    ['13', 'STICK 閥件組（草案）', '比對計算表 E 欄描述＋H 欄尺寸，拆成 Ball Valve／Diaphragm Valve／PRV（Regulator）／PI（Gauge，一律 1/4"）／Check Valve，各取一筆加總填 X 欄。/HIGH PURITY → EP＋VCR，其他 → BA＋SWG；同品名取採購最多→最新。※推測，待 Ethan／Calvin 確認，黃底。', '計算表 E 列の説明＋H 列のサイズを照合し、Ball Valve／Diaphragm Valve／PRV（Regulator）／PI（Gauge、1/4" 固定）／Check Valve に分解、各1件の合計を X 列へ。/HIGH PURITY → EP＋VCR、その他 → BA＋SWG。※推定・要確認、黄色。'],
-    ['14', '下包報價要同工程類型', '報價單 H5（例：Bulk Gas system）和下包檔名／H5（例：TI-07.Exhaust）比對，不同類型的下包檔不用（POU 名稱都叫 PIPE 1-1，混用會抓錯）。同類型有好幾家才取最便宜。', '見積書 H5（例：Bulk Gas system）と下請けファイル名／H5（例：TI-07.Exhaust）を照合し、工事種別が違うファイルは使わない（POU 名がどれも PIPE 1-1 のため）。同種別で複数社の場合のみ最安。'],
-    ['11', '單價', '用單價表「單價」欄（未稅）。成本＝單價 × 匯率 × 運費稅；報價＝成本 × 倍率（AA16）。', '単価表の「單價」（税抜）を使用。原価＝単価 × 為替 × 運賃・税；見積＝原価 × 倍率（AA16）。'],
-    ['12', 'ST07 不是厚度', 'S 欄的 ST07 是 Data Sheet 編號。', 'S 列の ST07 はデータシート番号で肉厚ではない。']
-  ].map(([no, a, b, c]) => ({ 編號: +no, 項目: a, 判斷基準: b, '判断基準（日本語）': c }));
+    ['客戶寫法怎麼看', '「1/4\"-xxx-SUS316L BA」＝ 尺寸－xxx－材質 表面處理。尺寸看 H 欄、材質 I 欄、表面處理 J 欄，空白才看 E 欄。', '客戶的表就是這樣寫，xxx 是沒用到的欄位。', '「1/4\"-xxx-SUS316L BA」＝ サイズ－xxx－材質 表面処理。H・I・J 列優先、空欄なら E 列。'],
+    ['成本和報價怎麼算', '成本＝台灣單價（未稅）× 匯率 5 × 運費稅 1.25；報價＝成本 × 倍率（AA16）。', '材料從台灣買來日本，要換成日圓再加運費和稅；倍率是我們的利潤。', '原価＝台湾単価（税抜）× 為替 5 × 運賃税 1.25；見積＝原価 × 倍率（AA16）。'],
+    ['客戶寫 Pipe，單價表叫 Tube', 'Tube（英吋）和 Pipe（A 尺寸）都算，單位要是 M。', '同樣是管子，台灣的叫法不同。', 'Tube（インチ）も Pipe（A サイズ）も対象、単位 M。'],
+    ['SUS316 和 SUS316L', '視為一樣。', 'Hookup 用的都是 316L，客戶有時省略 L。', '同じとみなす。'],
+    ['有縫還是無縫', 'BA/EP 一律選「無縫」。', 'Hookup 管都是無縫。', 'BA/EP は全て「無縫（シームレス）」。'],
+    ['厚度（1.0T、1.24T、5S）', '客戶沒寫厚度，選台灣最常買的那種厚度。', '台灣實際最常用的就是標準規格；1/4" 只有 1.0T 一種。', '客先は肉厚を書かないので、台湾で最も多く購入している肉厚。'],
+    ['同一品名有好幾筆', '先找彰京，彰京裡取最新日期；彰京沒有才取其他廠商最新的。', '彰京有日本品牌的貨；日期越新價格越準。', '彰京を優先し、その中で最新日付。彰京がなければ他社の最新。'],
+    ['BA/AP 的接頭', '每點 Union × 4。', 'BA/AP 管用 Union（卡套式）接，一個 24M 點大約要 4 個。', '1点あたり Union × 4。'],
+    ['EP 的接頭', '每點 (Gland＋Nut＋Gasket) × 3 組。', 'EP 是高潔淨管，只能用 VCR（金屬墊片）接，一組要這 3 個零件。', '1点あたり (Gland＋Nut＋Gasket) × 3 組。'],
+    ['彎頭', '3/4" 以上每點加 90° Elbow × 彎頭顆數（Z14，預設 6）。', '3/4" 以上現場彎不了要用彎頭；客戶建議 4〜6 顆，先抓 6。1/4"〜1/2" 現場可以彎，不用算。', '3/4" 以上は 90° Elbow × 個数（Z14、初期値 6）。'],
+    ['接頭品名沒寫 BA/EP', 'Union、Nut、Gasket 只比尺寸和材質；Gland、Elbow 要比 BA/EP。', '台灣的 Union 等品名常常不寫表面處理。', 'Union・Nut・Gasket はサイズと材質のみ照合。'],
+    ['尺寸對錯', '1/4" 不會對到 1-1/4"；有「*」「×」的是異徑件，不用。', '避免抓到別的尺寸或轉接頭。', '1/4" と 1-1/4" は区別、「*」「×」入りは使わない。'],
+    ['Support', '24M 的點放 Z12（預設 80,000），其他長度按米換算。', 'Support 的成本算法還沒定，先用接近年初舊報價（77,760）的數字。', '24M の点は Z12（80,000）、他はメートル換算。'],
+    ['設計費', '25A 以下每點 Z13（196,000），以上按 A 數等比（50A ×2、100A ×4）。', '設計是我們自己做，依 TK 報價回推出 25A 一單位的價格。', '25A 以下は Z13、それ以上は A 数に比例。'],
+    ['焊接・測試・管理・交通住宿', '下包報價就是成本，再乘倍率；只用同工程類型的下包檔，同類型好幾家才取最便宜。', '這幾項是下包（ITI、TK）報的人工；Exhaust、Drains 的點名稱也叫 PIPE 1-1，混用會抓錯。', '下請け見積＝原価、同じ工事種別のファイルのみ使用。'],
+    ['STICK 閥件（推測）', '把描述拆成 Ball／Diaphragm Valve、PRV（減壓閥）、PI（壓力錶 1/4"）、Check Valve，各找一筆加總。HIGH PURITY → EP＋VCR，其他 → BA＋SWG。', '客戶只寫閥件組合，沒有零件價；等級對應是推測，所以標黃待確認。', 'Ball／Diaphragm Valve・PRV・PI・Check Valve に分解して合計。HIGH PURITY → EP＋VCR、他 → BA＋SWG（推定）。'],
+    ['ST07 是什麼', 'S 欄的 ST07 是 Data Sheet 編號，不是厚度。', '常被誤看成厚度。', 'S 列の ST07 はデータシート番号。'],
+    ['黃底', '找不到或推測的格子才上黃底，原因寫在 R 欄。', '數字一律不上色，只標要人工確認的。', '未検出・推定のみ黄色、理由は R 列。']
+  ].map(([q, r, why, ja], k) => ({ 編號: k + 1, 問題: q, 規則: r, 為什麼: why, '規則（日本語）': ja }));
 
-  // 出處檔：一列一件事。哪一格、填了多少、參考了哪一筆（或為什麼找不到）
-  function sourceBook(XLSX, log) {
-    const ref = l => l.廠商 == null ? '' : [l.廠商, l.品名規格, l.單價表規格, l.單價 != null ? l.單價 + ' 元/' + (l.單位 || '') : '', l.採購日期, l.採購單號 ? 'PO ' + l.採購單號 : '', l.單價表列 ? '單價表第 ' + l.單價表列 + ' 列' : (l.下包檔位置 || '')].filter(Boolean).join('｜');
+  // 出處檔
+  function sourceBook(XLSX, log, gaps) {
     const cmpCells = l => l.比對儲存格 || (/^(Pipe|Fittings)$/.test(l.項目) ? `E${l.計算表列}、H${l.計算表列}、I${l.計算表列}、J${l.計算表列}` : l.說明 === '下包報價' ? `A${l.計算表列}、D${l.計算表列}` : `H${l.計算表列}、K${l.計算表列}`);
-    const row = l => ({ 列: l.計算表列, POU: l.POU, 項目: l.項目, 規格: l.計算表規格, 比對儲存格: cmpCells(l), 結果: l.結果, 說明: l.說明, 參考資料: ref(l), 其他候選: l.其他候選 || '' });
+    const st = l => l.結果 === '找不到' ? '找不到' : l.結果 === '推測・待確認' ? '推測' : '找到';
+    const row = l => ({ 列: l.計算表列, POU: l.POU, 項目: l.項目, 規格: l.計算表規格, 比對儲存格: cmpCells(l), 狀態: st(l), 問題分類: catOf(l) ? CATS[catOf(l)][0] : '', 說明: l.說明, '出處（單價表）': ref(l), 其他候選: l.其他候選 || '' });
     const wb = XLSX.utils.book_new();
-    const add = (rows, name, cols) => {
+    const add = (rows, name, cols, wrap) => {
       const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 說明: '沒有資料' }]);
       ws['!cols'] = cols.map(w => ({ wch: w }));
       ws['!autofilter'] = { ref: ws['!ref'] };
       XLSX.utils.book_append_sheet(wb, ws, name);
     };
-    const nf = log.filter(l => l.結果 === '找不到').map(l => ({ 列: l.計算表列, POU: l.POU, 項目: l.項目, 規格: l.計算表規格, 為什麼找不到: l.說明 }));
-    const multi = log.filter(l => /^多/.test(l.結果)).map(row);
-    add(nf, '找不到', [7, 12, 22, 28, 70]);
-    add(log.filter(l => l.結果 === '推測・待確認').map(row), 'STICK推測', [7, 12, 14, 34, 16, 14, 50, 90, 70]);
-    add(multi, '多筆已取一筆', [7, 12, 22, 28, 16, 14, 26, 90, 70]);
-    add(log.filter(l => l.結果 !== '略過').map(row), '全部出處', [7, 12, 22, 28, 16, 14, 26, 90, 70]);
-    add(mapping(log), '寫法對照表', [12, 28, 16, 44, 16, 60, 8, 24]);
-    add(CRITERIA, '判斷基準', [6, 22, 70, 70]);
+    add(questions(log), '待確認問題總結', [26, 60, 8, 70, 30]);
+    add(mapping(log), '寫法對照表', [8, 26, 22, 30, 40, 70, 8, 26]);
+    add(CRITERIA, '判斷基準', [6, 24, 60, 50, 50]);
+    add(log.filter(l => l.結果 !== '略過').sort((a, b) => a.計算表列 - b.計算表列).map(row), '全部出處', [7, 12, 22, 28, 16, 8, 24, 40, 80, 60]);
+    if (gaps && gaps.length) add(gaps.map(g => ({ 廠商: g.廠商, 品名: g.品名, 最低價: g.最低, 最高價: g.最高, 這次用的: g.用了, 差: Math.round((g.最高 / g.最低 - 1) * 100) + '%' })), '價格差異', [10, 50, 10, 10, 10, 8]);
     return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
   }
 
-  root.QuoteEngine = { DEFAULTS, systemOf, vendorSystem, sourceBook, loadPriceTable, readCalc, readVendor, plan, writeBack, settingsWrites, fmtDate };
+  root.QuoteEngine = { DEFAULTS, checks, systemOf, vendorSystem, sourceBook, loadPriceTable, readCalc, readVendor, plan, writeBack, settingsWrites, fmtDate };
   if (typeof module !== 'undefined') module.exports = root.QuoteEngine;
 })(typeof window !== 'undefined' ? window : globalThis);

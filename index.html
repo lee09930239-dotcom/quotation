@@ -64,11 +64,18 @@ li{margin:4px 0;font-size:14px}
 .go:disabled{opacity:.4;cursor:default}
 .msg{color:var(--sub);font-size:13px;text-align:center;min-height:18px;margin-top:4px}
 .err{color:var(--bad);font-weight:700}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:20;padding:16px 16px calc(env(safe-area-inset-bottom) + 16px)}
+.modal[hidden]{display:none}
+.mbox{background:var(--card);border-radius:18px;padding:18px;max-width:560px;width:100%;max-height:80vh;overflow:auto}
+.mt{font-size:18px;font-weight:800;margin-bottom:6px}
+.mbox li{font-size:15px;margin:8px 0}
+.mbtn{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-top:14px}
+.mbtn .go{min-height:48px;font-size:16px}
 </style>
 </head>
 <body><div class="wrap">
 <header><img src="icon.svg" alt=""><div><h1 data-t="title">報價單自動填入</h1></div></header>
-<div class="bar"><span><span data-t="ver">版本</span> <b id="ver">1.0.6</b></span>
+<div class="bar"><span><span data-t="ver">版本</span> <b id="ver">1.1.0</b></span>
   <button class="pill" id="upd" data-t="upd">更新版本</button>
   <button class="pill" id="lang">日本語</button>
   <span id="updmsg"></span></div>
@@ -82,16 +89,17 @@ li{margin:4px 0;font-size:14px}
 </section>
 
 <details class="card" id="pcard">
-  <summary><div class="step"><i>2</i><span data-t="h2">參數（預設值，可改）</span></div></summary>
-  <div class="psum" id="psum"></div>
+  <summary><div><div class="step"><i>2</i><span data-t="h2">參數（預設值，可改）</span></div><div class="psum" id="psum"></div></div></summary>
   <div class="grid">
     <div data-t="rate">匯率（台幣→日圓）</div><input id="p_rate" type="number" inputmode="decimal" step="0.01" value="5">
     <div data-t="ship">運費・稅</div><input id="p_ship" type="number" inputmode="decimal" step="0.01" value="1.25">
-    <div data-t="mult">報價倍率（檔案有就用檔案的）</div><input id="p_mult" type="number" inputmode="decimal" step="0.01" value="1.4">
+    <div data-t="mult">報價倍率（寫進 AA16）</div><input id="p_mult" type="number" inputmode="decimal" step="0.01" value="1.5">
     <div data-t="sup">Support（24m／點）</div><input id="p_support" type="number" inputmode="numeric" step="1000" value="80000">
     <div data-t="des">設計成本（≦25A／點）</div><input id="p_design" type="number" inputmode="numeric" step="1000" value="196000">
+    <div data-t="elb">彎頭顆數（3/4" 以上／點）</div><input id="p_elbow" type="number" inputmode="numeric" step="1" value="6">
+    <div data-t="pref">優先廠商（空白＝只看日期）</div><input id="p_prefer" type="text" value="彰京" style="text-align:left">
   </div>
-  <div class="note" data-t="pnote">會寫進計算表 X9〜Z13，之後在 Excel 改一格，整張表跟著變。</div>
+  <div class="note" data-t="pnote">會寫進計算表 X9〜Z14 和 AA16，之後在 Excel 改一格，整張表跟著變。</div>
 </details>
 
 <section class="card" id="out" hidden>
@@ -113,14 +121,15 @@ li{margin:4px 0;font-size:14px}
     <li>下包報價只用跟報價單同工程類型的檔（Bulk Gas 只用 Bulk Gas 的）。</li>
     <li>N 欄（単価）空白的接到報價（=AA），已有的不動。</li>
     <li>右邊說明欄（AC 欄）會換成整理過的計算規則。</li>
-    <li>出處檔：找不到／多筆取一／全部出處／寫法對照表／判斷基準（中日文）。</li>
+    <li>出處檔：待確認問題總結（按大類，一類問一次）／寫法對照表（每一筆：狀態・原因出處・分類）／判斷基準（問題→規則→為什麼）／全部出處。</li>
+    <li>有問題時（檔案放反、倍率太高太低、單價表太舊、單價 0、價格差太大、下包工程類型不同）會先跳出提醒。</li>
   </ul>
 </details>
 <details class="card"><summary><b data-t="rules">填入規則（12/1 報價教學）</b></summary>
   <ul data-t="rulesl" data-html="1">
     <li>日本成本＝台灣價格 × 匯率 × 運費稅；報價＝成本 × 倍率</li>
-    <li>Pipe：同尺寸・材質・BA/EP/AP；Hookup 一律無縫；厚度取台灣最常買；同品名取最新採購日</li>
-    <li>Fittings：BA/AP＝Union × 4；EP＝Gland＋Nut＋Gasket 各 × 3；3/4" 以上加 90° Elbow × 6</li>
+    <li>Pipe：同尺寸・材質・BA/EP/AP；Hookup 一律無縫；厚度取台灣最常買；好幾筆先找彰京，再取最新</li>
+    <li>Fittings：BA/AP＝Union × 4；EP＝Gland＋Nut＋Gasket 各 × 3；3/4" 以上加 90° Elbow × 彎頭顆數（預設 6）</li>
     <li>Support：24m 點放固定值，其他長度按米換算</li>
     <li>設計：25A 以下用基準值，以上按 A 數等比（50A × 2、100A × 4）</li>
     <li>焊接・測試・管理・交通住宿：只用同工程類型的下包報價，多家取最便宜</li>
@@ -129,6 +138,12 @@ li{margin:4px 0;font-size:14px}
   </ul>
 </details>
 </div>
+
+<div class="modal" id="modal" hidden><div class="mbox">
+  <div class="mt" id="mtitle">請確認</div>
+  <ul id="mlist"></ul>
+  <div class="mbtn"><button class="pill" id="mno">取消</button><button class="go" id="myes">繼續</button></div>
+</div></div>
 
 <div class="dock"><div class="in">
   <button class="go" id="go" disabled data-t="go">自動填入</button>
@@ -139,16 +154,16 @@ li{margin:4px 0;font-size:14px}
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="engine.js"></script>
 <script>
-const VERSION = '1.0.6';
+const VERSION = '1.1.0';
 const JA = {
   ver: 'バージョン', upd: '更新', title: '見積書 自動入力', h1: 'ファイルを入れる',
   fp: '台湾本社 購入単価表（必須）', fpx: '例：2026採購10月份單價表.xlsx',
   fq: '客先見積書（必須）', fqx: '「計算表」シートが必要',
   fv: '下請け見積（任意・複数可）', fvx: '見積書と同じ工事種別のファイルだけ使用（ファイル名／H5）。同種別で複数社なら最安',
   local: 'ファイルはこの端末のブラウザ内だけで処理し、アップロードしません。',
-  h2: 'パラメータ（初期値・変更可）', rate: '為替（台湾元→円）', ship: '運賃・税', mult: '見積倍率（ファイル優先）',
-  sup: 'Support（24m／点）', des: '設計原価（≦25A／点）',
-  pnote: '計算表 X9〜Z13 に書き込みます。Excel で1セル変えれば表全体が連動します。',
+  h2: 'パラメータ（初期値・変更可）', rate: '為替（台湾元→円）', ship: '運賃・税', mult: '見積倍率（AA16 に書込）',
+  sup: 'Support（24m／点）', des: '設計原価（≦25A／点）', elb: 'エルボ個数（3/4" 以上／点）', pref: '優先メーカー（空欄＝日付のみ）',
+  pnote: '計算表 X9〜Z14 と AA16 に書き込みます。Excel で1セル変えれば表全体が連動します。',
   h3: '結果', t1: '入力済み', t2: '複数から1件', t3: '未検出・推定（黄色）',
   go: '自動入力', hint: '単価表と見積書を入れてください',
   how: '結果の見方', rules: '入力ルール（12/1 見積勉強会）',
@@ -158,10 +173,11 @@ const JA = {
     <li>下請け見積は見積書と同じ工事種別のファイルのみ使用。</li>
     <li>N 列（単価）が空欄なら見積（=AA）につなぎます。既存値は触りません。</li>
     <li>右側の説明欄（AC 列）は整理した計算ルールに置き換えます。</li>
-    <li>出典ファイル：找不到／多筆取一／全部出處／寫法對照表／判斷基準（中・日）。</li>`,
+    <li>出典ファイル：待確認問題總結（分類ごとの質問）／寫法對照表（全件：状態・理由と出典・分類）／判斷基準（問題→ルール→理由）／全部出處。</li>
+    <li>ファイル逆・倍率異常・単価表が古い・単価0・価格差大・工事種別違いの場合は事前に確認が出ます。</li>`,
   rulesl: `<li>日本原価＝台湾価格 × 為替 × 運賃税；見積＝原価 × 倍率</li>
-    <li>Pipe：サイズ・材質・BA/EP/AP 一致；Hookup は全てシームレス；肉厚は台湾で最も多く購入しているもの；同じ品名は最新購入日</li>
-    <li>Fittings：BA/AP＝Union × 4；EP＝Gland＋Nut＋Gasket 各 × 3；3/4" 以上は 90° Elbow × 6 を追加</li>
+    <li>Pipe：サイズ・材質・BA/EP/AP 一致；Hookup は全てシームレス；肉厚は台湾で最も多く購入しているもの；複数なら彰京優先→最新</li>
+    <li>Fittings：BA/AP＝Union × 4；EP＝Gland＋Nut＋Gasket 各 × 3；3/4" 以上は 90° Elbow × 個数（初期値 6）</li>
     <li>Support：24m の点は固定値、他の長さはメートル換算</li>
     <li>設計：25A 以下は基準値、それ以上は A 数に比例（50A × 2、100A × 4）</li>
     <li>溶接・試験・管理・交通宿泊：同じ工事種別の下請け見積のみ、複数社なら最安</li>
@@ -189,8 +205,8 @@ function applyLang() {
 }
 function psum() {
   const v = k => $('p_' + k).value;
-  $('psum').textContent = T(`匯率 ${v('rate')}・運費稅 ${v('ship')}・倍率 ${v('mult')}・Support ${(+v('support')).toLocaleString()}・設計 ${(+v('design')).toLocaleString()}`,
-    `為替 ${v('rate')}・運賃税 ${v('ship')}・倍率 ${v('mult')}・Support ${(+v('support')).toLocaleString()}・設計 ${(+v('design')).toLocaleString()}`);
+  $('psum').textContent = T(`匯率 ${v('rate')}・運費稅 ${v('ship')}・倍率 ${v('mult')}・Support ${(+v('support')).toLocaleString()}・設計 ${(+v('design')).toLocaleString()}・彎頭 ${v('elbow')}・優先 ${v('prefer') || '無'}`,
+    `為替 ${v('rate')}・運賃税 ${v('ship')}・倍率 ${v('mult')}・Support ${(+v('support')).toLocaleString()}・設計 ${(+v('design')).toLocaleString()}・エルボ ${v('elbow')}・優先 ${v('prefer') || 'なし'}`);
 }
 document.querySelectorAll('.grid input').forEach(i => i.addEventListener('input', psum));
 const files = {};
@@ -207,18 +223,36 @@ $('lang').addEventListener('click', () => { LANG = LANG === 'ja' ? 'zh' : 'ja'; 
 applyLang();
 bind('fp', 'lp', 'p'); bind('fq', 'lq', 'q'); bind('fv', 'lv', 'v');
 const buf = f => f.arrayBuffer().then(b => new Uint8Array(b));
+// 防呆提醒：列出要注意的事，讓人選繼續或取消
+function ask(title, msgs, yes, no) {
+  return new Promise(res => {
+    $('mtitle').textContent = title; $('mlist').innerHTML = msgs.map(m => `<li>${m.replace(/</g, '&lt;')}</li>`).join('');
+    $('myes').textContent = yes || T('繼續', '続ける'); $('mno').textContent = no || T('取消', 'キャンセル');
+    $('modal').hidden = false;
+    const done = v => { $('modal').hidden = true; $('myes').onclick = $('mno').onclick = null; res(v); };
+    $('myes').onclick = () => done(true); $('mno').onclick = () => done(false);
+  });
+}
 const tick = () => new Promise(r => setTimeout(r, 30));
 
 $('go').addEventListener('click', async () => {
   const E = window.QuoteEngine; $('go').disabled = true; $('out').hidden = true;
   const msg = t => { $('msg').className = 'msg'; $('msg').dataset.busy = '1'; $('msg').textContent = t; };
   try {
-    const cfg = {}; for (const k of ['rate', 'ship', 'mult', 'support', 'design']) cfg[k] = +$('p_' + k).value || E.DEFAULTS[k];
+    const cfg = {}; for (const k of ['rate', 'ship', 'mult', 'support', 'design', 'elbow']) cfg[k] = +$('p_' + k).value || E.DEFAULTS[k];
+    cfg.prefer = $('p_prefer').value.trim();
     msg(T('讀取台灣單價表…', '台湾単価表を読み込み中…')); await tick();
-    const items = E.loadPriceTable(XLSX, await buf(files.p));
+    let pd = await buf(files.p), qd = await buf(files.q), items, calc;
+    try { items = E.loadPriceTable(XLSX, pd); calc = E.readCalc(XLSX, qd); }
+    catch (e1) {
+      // 防呆：是不是兩個檔放反了？
+      let swapped = null;
+      try { swapped = { items: E.loadPriceTable(XLSX, qd), calc: E.readCalc(XLSX, pd) }; } catch (e2) {}
+      if (!swapped) throw e1;
+      if (!await ask(T('兩個檔好像放反了', 'ファイルが逆のようです'), [T(`「${files.p.name}」看起來是報價單，「${files.q.name}」看起來是單價表。要幫你對調再繼續嗎？`, `「${files.p.name}」が見積書、「${files.q.name}」が単価表のようです。入れ替えて続けますか？`)], T('對調並繼續', '入れ替えて続ける'))) { msg(T('已取消', 'キャンセルしました')); return; }
+      [pd, qd] = [qd, pd]; [files.p, files.q] = [files.q, files.p]; items = swapped.items; calc = swapped.calc;
+    }
     msg(T('讀取計算表…（單價表 ' + items.length + ' 筆）', '計算表を読み込み中…（単価表 ' + items.length + ' 件）')); await tick();
-    const qd = await buf(files.q);
-    const calc = E.readCalc(XLSX, qd);
     if (!calc.settingsFree) throw new Error(T('計算表 X9〜Z13 已經有別的東西，需要這幾格空著放參數', '計算表 X9〜Z13 に別の値があります。パラメータ用に空けてください'));
     let vendor = null; const used = [], skippedV = [];
     for (const f of files.v || []) {
@@ -227,16 +261,19 @@ $('go').addEventListener('click', async () => {
       used.push(f.name); vendor = E.readVendor(XLSX, d, f.name, vendor);
     }
     msg(T('比對中…', '照合中…')); await tick();
-    const p = E.plan(calc, items, vendor);
+    const p = E.plan(calc, items, vendor, cfg);
+    const warns = E.checks({ cfg, items, calc, system: calc.system, skippedVendor: skippedV, gaps: p.gaps });
+    if (calc.aa16 != null && calc.aa16 !== '' && +calc.aa16 !== cfg.mult) warns.unshift(T(`檔案原本的報價倍率（AA16）是 ${calc.aa16}，會改成網頁上的 ${cfg.mult}。`, `ファイルの倍率（AA16）${calc.aa16} を ${cfg.mult} に変更します。`));
+    if (warns.length && !await ask(T('跑之前請確認', '実行前の確認'), warns)) { msg(T('已取消，沒有產生檔案', 'キャンセルしました')); return; }
     msg(T('寫入 Excel…', 'Excel に書き込み中…')); await tick();
     const out = await E.writeBack(JSZip, qd, p.writes, E.settingsWrites(calc, cfg), { dataRows: calc.rows.map(r => r.r) });
-    const src = E.sourceBook(XLSX, p.log);
+    const src = E.sourceBook(XLSX, p.log, p.gaps);
     const base = files.q.name.replace(/\.xlsx$/i, '');
     const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const url1 = URL.createObjectURL(new Blob([out], { type })), url2 = URL.createObjectURL(new Blob([src], { type }));
     const c = p.count;
     $('n1').textContent = c.filled.toLocaleString(); $('n2').textContent = c.multi.toLocaleString(); $('n3').textContent = (c.notfound + (c.guess || 0)).toLocaleString();
-    const multNote = (calc.aa16 != null && calc.aa16 !== '' && +calc.aa16 !== cfg.mult) ? `<div class="warn">${T(`報價倍率沿用檔案的 ${calc.aa16}（要改請改計算表 AA16）`, `見積倍率はファイルの ${calc.aa16} を使用（変更は計算表 AA16）`)}</div>` : '';
+    const multNote = (calc.aa16 != null && calc.aa16 !== '' && +calc.aa16 !== cfg.mult) ? `<div class="warn">${T(`報價倍率：檔案原本 ${calc.aa16} → 已改成 ${cfg.mult}`, `見積倍率：${calc.aa16} → ${cfg.mult} に変更`)}</div>` : `<div>${T('報價倍率', '見積倍率')} ${cfg.mult}</div>`;
     const sysNote = calc.system ? `<div>${T('工程類型', '工事種別')}：<b>${calc.system}</b></div>` : '';
     const vNote = skippedV.length ? `<div class="warn">${T('工程類型不同、沒有用的下包檔：', '工事種別が違うため使わなかった下請けファイル：')}${skippedV.join('、')}</div>` : '';
     const gNote = c.guess ? `<div class="warn">${T(`STICK 閥件 ${c.guess} 格是推測（黃底、R 欄寫比對了哪些格子），請找 Ethan／Calvin 確認`, `STICK バルブ ${c.guess} セルは推定（黄色・R 列に照合セル）、要確認`)}</div>` : '';
