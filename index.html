@@ -68,7 +68,7 @@ li{margin:4px 0;font-size:14px}
 </head>
 <body><div class="wrap">
 <header><img src="icon.svg" alt=""><div><h1 data-t="title">報價單自動填入</h1></div></header>
-<div class="bar"><span><span data-t="ver">版本</span> <b id="ver">1.0.5</b></span>
+<div class="bar"><span><span data-t="ver">版本</span> <b id="ver">1.0.6</b></span>
   <button class="pill" id="upd" data-t="upd">更新版本</button>
   <button class="pill" id="lang">日本語</button>
   <span id="updmsg"></span></div>
@@ -77,7 +77,7 @@ li{margin:4px 0;font-size:14px}
   <div class="step"><i>1</i><span data-t="h1">放檔案</span></div>
   <label class="file" id="lp"><div class="ic">📒</div><div><b data-t="fp">台灣本社採購單價表（必填）</b><span data-t="fpx">例：2026採購10月份單價表.xlsx</span></div><input type="file" id="fp" accept=".xlsx,.xls"></label>
   <label class="file" id="lq"><div class="ic">📄</div><div><b data-t="fq">客戶報價單（必填）</b><span data-t="fqx">要有「計算表」分頁</span></div><input type="file" id="fq" accept=".xlsx"></label>
-  <label class="file" id="lv"><div class="ic">👷</div><div><b data-t="fv">下包報價（選填・可多家）</b><span data-t="fvx">有放才填焊接、測試、管理、交通住宿；多家取最便宜</span></div><input type="file" id="fv" accept=".xlsx" multiple></label>
+  <label class="file" id="lv"><div class="ic">👷</div><div><b data-t="fv">下包報價（選填・可多家）</b><span data-t="fvx">只用跟報價單同工程類型的檔（看檔名／H5）；同類型多家取最便宜</span></div><input type="file" id="fv" accept=".xlsx" multiple></label>
   <div class="note" data-t="local">檔案只在這台裝置的瀏覽器裡處理，不會上傳。</div>
 </section>
 
@@ -99,7 +99,7 @@ li{margin:4px 0;font-size:14px}
   <div class="tiles">
     <div class="tile ok"><span class="n" id="n1">0</span><small data-t="t1">已填入</small></div>
     <div class="tile warn"><span class="n" id="n2">0</span><small data-t="t2">多筆取一</small></div>
-    <div class="tile bad"><span class="n" id="n3">0</span><small data-t="t3">找不到（黃底）</small></div>
+    <div class="tile bad"><span class="n" id="n3">0</span><small data-t="t3">找不到・推測（黃底）</small></div>
   </div>
   <div class="subline" id="sub"></div>
   <div class="dl" id="dl"></div>
@@ -109,7 +109,8 @@ li{margin:4px 0;font-size:14px}
   <ul data-t="howl" data-html="1">
     <li>只填「計算表」原本空白的格子，已經有值的不會蓋掉。</li>
     <li>X〜AA 的數字統一字型、千分位、不上色不加框。</li>
-    <li><span class="ybg">黃底</span>＝單價表找不到，請人工填。原因寫在那一列的 R 欄。</li>
+    <li><span class="ybg">黃底</span>＝單價表找不到，或 STICK 閥件是推測的。原因和比對了哪些格子寫在那一列的 R 欄。</li>
+    <li>下包報價只用跟報價單同工程類型的檔（Bulk Gas 只用 Bulk Gas 的）。</li>
     <li>N 欄（単価）空白的接到報價（=AA），已有的不動。</li>
     <li>右邊說明欄（AC 欄）會換成整理過的計算規則。</li>
     <li>出處檔：找不到／多筆取一／全部出處／寫法對照表／判斷基準（中日文）。</li>
@@ -122,7 +123,8 @@ li{margin:4px 0;font-size:14px}
     <li>Fittings：BA/AP＝Union × 4；EP＝Gland＋Nut＋Gasket 各 × 3；3/4" 以上加 90° Elbow × 6</li>
     <li>Support：24m 點放固定值，其他長度按米換算</li>
     <li>設計：25A 以下用基準值，以上按 A 數等比（50A × 2、100A × 4）</li>
-    <li>焊接・測試・管理・交通住宿：只在有下包報價時填，多家取最便宜</li>
+    <li>焊接・測試・管理・交通住宿：只用同工程類型的下包報價，多家取最便宜</li>
+    <li>STICK 閥件（草案）：拆成 Ball／Diaphragm Valve＋PRV＋PI＋Check Valve 加總；HIGH PURITY→EP＋VCR，其他→BA＋SWG（待確認）</li>
     <li>單價用「單價」欄（未稅）</li>
   </ul>
 </details>
@@ -137,22 +139,23 @@ li{margin:4px 0;font-size:14px}
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="engine.js"></script>
 <script>
-const VERSION = '1.0.5';
+const VERSION = '1.0.6';
 const JA = {
   ver: 'バージョン', upd: '更新', title: '見積書 自動入力', h1: 'ファイルを入れる',
   fp: '台湾本社 購入単価表（必須）', fpx: '例：2026採購10月份單價表.xlsx',
   fq: '客先見積書（必須）', fqx: '「計算表」シートが必要',
-  fv: '下請け見積（任意・複数可）', fvx: 'ある場合のみ溶接・試験・管理・交通宿泊を入力。複数社なら最安',
+  fv: '下請け見積（任意・複数可）', fvx: '見積書と同じ工事種別のファイルだけ使用（ファイル名／H5）。同種別で複数社なら最安',
   local: 'ファイルはこの端末のブラウザ内だけで処理し、アップロードしません。',
   h2: 'パラメータ（初期値・変更可）', rate: '為替（台湾元→円）', ship: '運賃・税', mult: '見積倍率（ファイル優先）',
   sup: 'Support（24m／点）', des: '設計原価（≦25A／点）',
   pnote: '計算表 X9〜Z13 に書き込みます。Excel で1セル変えれば表全体が連動します。',
-  h3: '結果', t1: '入力済み', t2: '複数から1件', t3: '見つからない（黄色）',
+  h3: '結果', t1: '入力済み', t2: '複数から1件', t3: '未検出・推定（黄色）',
   go: '自動入力', hint: '単価表と見積書を入れてください',
   how: '結果の見方', rules: '入力ルール（12/1 見積勉強会）',
   howl: `<li>「計算表」の空欄だけに入力。値があるセルは上書きしません。</li>
     <li>X〜AA の数字はフォント統一・桁区切り・色や枠なし。</li>
-    <li><span class="ybg">黄色</span>＝単価表に見つからない。手入力してください。理由はその行の R 列。</li>
+    <li><span class="ybg">黄色</span>＝単価表に見つからない、または STICK バルブの推定値。理由と照合セルはその行の R 列。</li>
+    <li>下請け見積は見積書と同じ工事種別のファイルのみ使用。</li>
     <li>N 列（単価）が空欄なら見積（=AA）につなぎます。既存値は触りません。</li>
     <li>右側の説明欄（AC 列）は整理した計算ルールに置き換えます。</li>
     <li>出典ファイル：找不到／多筆取一／全部出處／寫法對照表／判斷基準（中・日）。</li>`,
@@ -161,7 +164,8 @@ const JA = {
     <li>Fittings：BA/AP＝Union × 4；EP＝Gland＋Nut＋Gasket 各 × 3；3/4" 以上は 90° Elbow × 6 を追加</li>
     <li>Support：24m の点は固定値、他の長さはメートル換算</li>
     <li>設計：25A 以下は基準値、それ以上は A 数に比例（50A × 2、100A × 4）</li>
-    <li>溶接・試験・管理・交通宿泊：下請け見積がある場合のみ、複数社なら最安</li>
+    <li>溶接・試験・管理・交通宿泊：同じ工事種別の下請け見積のみ、複数社なら最安</li>
+    <li>STICK バルブ（案）：Ball／Diaphragm Valve＋PRV＋PI＋Check Valve に分解して合計；HIGH PURITY→EP＋VCR、その他→BA＋SWG（要確認）</li>
     <li>単価は「單價」列（税抜）</li>`
 };
 const ZH = {};
@@ -216,8 +220,12 @@ $('go').addEventListener('click', async () => {
     const qd = await buf(files.q);
     const calc = E.readCalc(XLSX, qd);
     if (!calc.settingsFree) throw new Error(T('計算表 X9〜Z13 已經有別的東西，需要這幾格空著放參數', '計算表 X9〜Z13 に別の値があります。パラメータ用に空けてください'));
-    let vendor = null;
-    for (const f of files.v || []) vendor = E.readVendor(XLSX, await buf(f), f.name, vendor);
+    let vendor = null; const used = [], skippedV = [];
+    for (const f of files.v || []) {
+      const d = await buf(f), sys = E.vendorSystem(XLSX, d, f.name);
+      if (calc.system && sys && sys !== calc.system) { skippedV.push(`${f.name}（${sys}）`); continue; }
+      used.push(f.name); vendor = E.readVendor(XLSX, d, f.name, vendor);
+    }
     msg(T('比對中…', '照合中…')); await tick();
     const p = E.plan(calc, items, vendor);
     msg(T('寫入 Excel…', 'Excel に書き込み中…')); await tick();
@@ -227,9 +235,12 @@ $('go').addEventListener('click', async () => {
     const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const url1 = URL.createObjectURL(new Blob([out], { type })), url2 = URL.createObjectURL(new Blob([src], { type }));
     const c = p.count;
-    $('n1').textContent = c.filled.toLocaleString(); $('n2').textContent = c.multi.toLocaleString(); $('n3').textContent = c.notfound.toLocaleString();
+    $('n1').textContent = c.filled.toLocaleString(); $('n2').textContent = c.multi.toLocaleString(); $('n3').textContent = (c.notfound + (c.guess || 0)).toLocaleString();
     const multNote = (calc.aa16 != null && calc.aa16 !== '' && +calc.aa16 !== cfg.mult) ? `<div class="warn">${T(`報價倍率沿用檔案的 ${calc.aa16}（要改請改計算表 AA16）`, `見積倍率はファイルの ${calc.aa16} を使用（変更は計算表 AA16）`)}</div>` : '';
-    $('sub').innerHTML = `${T('已有值沒覆蓋', '既存値のため未上書き')} ${c.skipped}${vendor ? '' : T('・沒放下包報價，人工費欄空著', '・下請け見積なし、工事費欄は空欄')}` + multNote;
+    const sysNote = calc.system ? `<div>${T('工程類型', '工事種別')}：<b>${calc.system}</b></div>` : '';
+    const vNote = skippedV.length ? `<div class="warn">${T('工程類型不同、沒有用的下包檔：', '工事種別が違うため使わなかった下請けファイル：')}${skippedV.join('、')}</div>` : '';
+    const gNote = c.guess ? `<div class="warn">${T(`STICK 閥件 ${c.guess} 格是推測（黃底、R 欄寫比對了哪些格子），請找 Ethan／Calvin 確認`, `STICK バルブ ${c.guess} セルは推定（黄色・R 列に照合セル）、要確認`)}</div>` : '';
+    $('sub').innerHTML = sysNote + `<div>${T('已有值沒覆蓋', '既存値のため未上書き')} ${c.skipped}${vendor ? '' : T('・沒放下包報價，人工費欄空著', '・下請け見積なし、工事費欄は空欄')}</div>` + vNote + gNote + multNote;
     $('dl').innerHTML = `<a href="${url1}" download="${base}_自動填入.xlsx">${T('下載填好的報價單', '入力済み見積書をダウンロード')}</a>` +
       `<a class="alt" href="${url2}" download="${base}_出處與待確認.xlsx">${T('下載出處・對照表・判斷基準', '出典・対照表・判断基準をダウンロード')}</a>`;
     $('out').hidden = false; msg(T('完成。往上看結果和下載', '完了。上の結果からダウンロード'));
