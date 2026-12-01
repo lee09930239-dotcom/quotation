@@ -3,149 +3,203 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f5132">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="報價填入">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <title>報價單自動填入</title>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--sub:#5b6470;--line:#dde1e6;--pri:#1f6feb;--ok:#1a7f37;--warn:#b58100;--bad:#cf222e}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#181c22;--ink:#e6e9ed;--sub:#9aa4b1;--line:#2c333b;--pri:#4c8dff;--ok:#3fb950;--warn:#d4a72c;--bad:#f85149}}
+:root{--bg:#f2f4f3;--card:#fff;--ink:#16201b;--sub:#5d6b64;--line:#dbe2de;--pri:#0f5132;--pri2:#198754;--ok:#198754;--warn:#a86b00;--bad:#b02a37;--soft:#e8f3ed;--y:#fff3bf}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1311;--card:#171e1a;--ink:#e6ece8;--sub:#9aaaa2;--line:#2a3530;--pri:#3fb37f;--pri2:#3fb37f;--ok:#4cc38a;--warn:#e0a63a;--bad:#f07178;--soft:#1d2a23;--y:#3a3416}}
+:root[data-theme="dark"]{--bg:#0e1311;--card:#171e1a;--ink:#e6ece8;--sub:#9aaaa2;--line:#2a3530;--pri:#3fb37f;--pri2:#3fb37f;--ok:#4cc38a;--warn:#e0a63a;--bad:#f07178;--soft:#1d2a23;--y:#3a3416}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;
-  padding:calc(env(safe-area-inset-top) + 44px) 16px calc(env(safe-area-inset-bottom) + 24px)}
-.wrap{max-width:720px;margin:0 auto}
-h1{font-size:24px;margin:0 0 2px}
-.ver{color:var(--sub);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
-.card h2{font-size:17px;margin:0 0 10px}
-label.file{display:block;border:2px dashed var(--line);border-radius:10px;padding:14px;margin:8px 0;cursor:pointer;min-height:44px}
-label.file.ok{border-color:var(--ok);border-style:solid}
-label.file b{display:block}
-label.file span{color:var(--sub);font-size:14px;word-break:break-all}
+html,body{overflow-x:hidden}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Hiragino Sans","Noto Sans TC","Noto Sans JP","Microsoft JhengHei",sans-serif;
+  padding:calc(env(safe-area-inset-top) + 44px) 16px calc(env(safe-area-inset-bottom) + 104px)}
+.wrap{max-width:560px;margin:0 auto}
+header{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+header img{width:48px;height:48px;border-radius:12px;flex:none}
+header h1{font-size:22px;margin:0;line-height:1.2}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--sub);font-size:13px;margin:4px 0 12px}
+.pill{background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:999px;font-size:14px;padding:0 14px;min-height:44px;cursor:pointer}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
+.step{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;margin:0 0 10px}
+.step i{font-style:normal;width:28px;height:28px;border-radius:50%;background:var(--pri);color:#fff;display:grid;place-items:center;font-size:15px;flex:none}
+label.file{display:flex;align-items:center;gap:12px;border:1.5px dashed var(--line);border-radius:12px;padding:12px;margin:8px 0;cursor:pointer;min-height:64px}
+label.file .ic{width:36px;height:36px;border-radius:10px;background:var(--soft);display:grid;place-items:center;flex:none;font-size:18px}
+label.file div{min-width:0}
+label.file b{display:block;font-size:15px}
+label.file span{display:block;color:var(--sub);font-size:13px;word-break:break-all}
+label.file.ok{border-style:solid;border-color:var(--ok);background:var(--soft)}
+label.file.ok .ic{background:var(--ok);color:#fff}
 input[type=file]{display:none}
-.grid{display:grid;grid-template-columns:1fr 120px;gap:8px 10px;align-items:center}
-.grid input{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:16px;background:var(--bg);color:var(--ink);min-height:44px}
-button{font-size:17px;border:0;border-radius:10px;padding:12px 18px;min-height:44px;cursor:pointer}
-.go{background:var(--pri);color:#fff;width:100%;font-weight:600}
-.go:disabled{opacity:.45;cursor:default}
-.sm{background:transparent;border:1px solid var(--line);color:var(--ink);font-size:14px;padding:6px 12px;min-height:36px}
-.sum{font-size:20px;line-height:1.7}
-.sum .n{font-weight:700}
-.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.note{color:var(--sub);font-size:13px;margin:6px 2px 0}
+details.card>summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:32px}
+details.card>summary::-webkit-details-marker{display:none}
+details.card>summary .step{margin:0}
+details.card>summary::after{content:"▾";color:var(--sub)}
+details.card[open]>summary::after{content:"▴"}
+.psum{color:var(--sub);font-size:13px;margin:6px 0 0 38px}
+.grid{display:grid;grid-template-columns:1fr 112px;gap:8px 10px;align-items:center;margin-top:12px}
+.grid div{font-size:15px}
+.grid input{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;font-size:16px;background:var(--bg);color:var(--ink);min-height:44px;text-align:right}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tile{border-radius:12px;padding:10px 6px;text-align:center;background:var(--soft)}
+.tile .n{display:block;font-size:26px;font-weight:800;line-height:1.2}
+.tile small{font-size:12px;color:var(--sub)}
+.tile.ok .n{color:var(--ok)}.tile.warn .n{color:var(--warn)}.tile.bad{background:var(--y)}.tile.bad .n{color:var(--ink)}
+.subline{color:var(--sub);font-size:13px;margin-top:8px}
+.warn{color:var(--warn)}
 .dl{display:flex;flex-direction:column;gap:10px;margin-top:12px}
-.dl a{display:block;text-align:center;background:var(--ok);color:#fff;text-decoration:none;border-radius:10px;padding:12px;font-weight:600}
-.dl a.alt{background:var(--warn)}
-details{margin-top:8px}summary{cursor:pointer;color:var(--sub)}
-ul{padding-left:20px;margin:6px 0}
-.msg{color:var(--sub);font-size:14px;min-height:20px}
-.err{color:var(--bad);font-weight:600}
+.dl a{display:flex;align-items:center;justify-content:center;min-height:48px;text-align:center;background:var(--pri2);color:#fff;text-decoration:none;border-radius:12px;padding:10px;font-weight:700}
+.dl a.alt{background:transparent;color:var(--pri2);border:1.5px solid var(--pri2)}
+ul{padding-left:20px;margin:10px 0 0}
+li{margin:4px 0;font-size:14px}
+.ybg{background:var(--y);padding:0 4px;border-radius:4px}
+.dock{position:fixed;left:0;right:0;bottom:0;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:10px 16px calc(env(safe-area-inset-bottom) + 10px)}
+.dock .in{max-width:560px;margin:0 auto}
+.go{width:100%;min-height:52px;border:0;border-radius:14px;background:var(--pri);color:#fff;font-size:18px;font-weight:700;cursor:pointer}
+.go:disabled{opacity:.4;cursor:default}
+.msg{color:var(--sub);font-size:13px;text-align:center;min-height:18px;margin-top:4px}
+.err{color:var(--bad);font-weight:700}
 </style>
 </head>
 <body><div class="wrap">
-<h1 data-t="title">報價單自動填入</h1>
-<div class="ver"><span data-t="ver">版本</span> <b id="ver">1.0.4</b> <button class="sm" id="upd" data-t="upd">更新版本</button> <button class="sm" id="lang">日本語</button> <span id="updmsg"></span></div>
+<header><img src="icon.svg" alt=""><div><h1 data-t="title">報價單自動填入</h1></div></header>
+<div class="bar"><span><span data-t="ver">版本</span> <b id="ver">1.0.5</b></span>
+  <button class="pill" id="upd" data-t="upd">更新版本</button>
+  <button class="pill" id="lang">日本語</button>
+  <span id="updmsg"></span></div>
 
-<div class="card">
-  <h2 data-t="h1">① 放檔案</h2>
-  <label class="file" id="lp"><b data-t="fp">台灣本社採購單價表（必填）</b><span data-t="fpx">例：2026採購10月份單價表.xlsx</span><input type="file" id="fp" accept=".xlsx,.xls"></label>
-  <label class="file" id="lq"><b data-t="fq">客戶報價單（必填，要有「計算表」分頁）</b><span data-t="fqx">例：RC2026120101A … 成本分析及報價單.xlsx</span><input type="file" id="fq" accept=".xlsx"></label>
-  <label class="file" id="lv"><b data-t="fv">下包報價（選填，可一次選好幾家）</b><span data-t="fvx">有提供才會填焊接、測試、管理、交通住宿；同一項有好幾家時填最便宜的、標黃，其他家列在出處檔</span><input type="file" id="fv" accept=".xlsx" multiple></label>
-  <div class="msg" data-t="local">檔案只在這台電腦的瀏覽器裡處理，不會上傳到任何地方。</div>
-</div>
+<section class="card">
+  <div class="step"><i>1</i><span data-t="h1">放檔案</span></div>
+  <label class="file" id="lp"><div class="ic">📒</div><div><b data-t="fp">台灣本社採購單價表（必填）</b><span data-t="fpx">例：2026採購10月份單價表.xlsx</span></div><input type="file" id="fp" accept=".xlsx,.xls"></label>
+  <label class="file" id="lq"><div class="ic">📄</div><div><b data-t="fq">客戶報價單（必填）</b><span data-t="fqx">要有「計算表」分頁</span></div><input type="file" id="fq" accept=".xlsx"></label>
+  <label class="file" id="lv"><div class="ic">👷</div><div><b data-t="fv">下包報價（選填・可多家）</b><span data-t="fvx">有放才填焊接、測試、管理、交通住宿；多家取最便宜</span></div><input type="file" id="fv" accept=".xlsx" multiple></label>
+  <div class="note" data-t="local">檔案只在這台裝置的瀏覽器裡處理，不會上傳。</div>
+</section>
 
-<div class="card">
-  <h2 data-t="h2">② 參數（預設值，可改）</h2>
+<details class="card" id="pcard">
+  <summary><div class="step"><i>2</i><span data-t="h2">參數（預設值，可改）</span></div></summary>
+  <div class="psum" id="psum"></div>
   <div class="grid">
-    <div data-t="rate">匯率（台幣→日圓）</div><input id="p_rate" type="number" step="0.01" value="5">
-    <div data-t="ship">運費・稅</div><input id="p_ship" type="number" step="0.01" value="1.25">
-    <div data-t="mult">報價倍率（檔案裡已有就沿用檔案的）</div><input id="p_mult" type="number" step="0.01" value="1.4">
-    <div data-t="sup">Support 報價（24m 一個點）</div><input id="p_support" type="number" step="1000" value="80000">
-    <div data-t="des">設計成本（25A 以下，每點）</div><input id="p_design" type="number" step="1000" value="196000">
+    <div data-t="rate">匯率（台幣→日圓）</div><input id="p_rate" type="number" inputmode="decimal" step="0.01" value="5">
+    <div data-t="ship">運費・稅</div><input id="p_ship" type="number" inputmode="decimal" step="0.01" value="1.25">
+    <div data-t="mult">報價倍率（檔案有就用檔案的）</div><input id="p_mult" type="number" inputmode="decimal" step="0.01" value="1.4">
+    <div data-t="sup">Support（24m／點）</div><input id="p_support" type="number" inputmode="numeric" step="1000" value="80000">
+    <div data-t="des">設計成本（≦25A／點）</div><input id="p_design" type="number" inputmode="numeric" step="1000" value="196000">
   </div>
-  <div class="msg" data-t="pnote">這些值會寫進計算表上方（X9〜Z13），之後在 Excel 裡改一格，整張表會跟著變。</div>
+  <div class="note" data-t="pnote">會寫進計算表 X9〜Z13，之後在 Excel 改一格，整張表跟著變。</div>
+</details>
+
+<section class="card" id="out" hidden>
+  <div class="step"><i>3</i><span data-t="h3">結果</span></div>
+  <div class="tiles">
+    <div class="tile ok"><span class="n" id="n1">0</span><small data-t="t1">已填入</small></div>
+    <div class="tile warn"><span class="n" id="n2">0</span><small data-t="t2">多筆取一</small></div>
+    <div class="tile bad"><span class="n" id="n3">0</span><small data-t="t3">找不到（黃底）</small></div>
+  </div>
+  <div class="subline" id="sub"></div>
+  <div class="dl" id="dl"></div>
+</section>
+
+<details class="card"><summary><b data-t="how">怎麼看結果</b></summary>
+  <ul data-t="howl" data-html="1">
+    <li>只填「計算表」原本空白的格子，已經有值的不會蓋掉。</li>
+    <li>X〜AA 的數字統一字型、千分位、不上色不加框。</li>
+    <li><span class="ybg">黃底</span>＝單價表找不到，請人工填。原因寫在那一列的 R 欄。</li>
+    <li>N 欄（単価）空白的接到報價（=AA），已有的不動。</li>
+    <li>右邊說明欄（AC 欄）會換成整理過的計算規則。</li>
+    <li>出處檔：找不到／多筆取一／全部出處／寫法對照表／判斷基準（中日文）。</li>
+  </ul>
+</details>
+<details class="card"><summary><b data-t="rules">填入規則（12/1 報價教學）</b></summary>
+  <ul data-t="rulesl" data-html="1">
+    <li>日本成本＝台灣價格 × 匯率 × 運費稅；報價＝成本 × 倍率</li>
+    <li>Pipe：同尺寸・材質・BA/EP/AP；Hookup 一律無縫；厚度取台灣最常買；同品名取最新採購日</li>
+    <li>Fittings：BA/AP＝Union × 4；EP＝Gland＋Nut＋Gasket 各 × 3；3/4" 以上加 90° Elbow × 6</li>
+    <li>Support：24m 點放固定值，其他長度按米換算</li>
+    <li>設計：25A 以下用基準值，以上按 A 數等比（50A × 2、100A × 4）</li>
+    <li>焊接・測試・管理・交通住宿：只在有下包報價時填，多家取最便宜</li>
+    <li>單價用「單價」欄（未稅）</li>
+  </ul>
+</details>
 </div>
 
-<div class="card">
-  <button class="go" id="go" disabled data-t="go">③ 自動填入</button>
-  <div class="msg" id="msg"></div>
-  <div id="out" hidden>
-    <div class="sum" id="sum"></div>
-    <div class="dl" id="dl"></div>
-    <details><summary data-t="how">怎麼看結果</summary>
-      <ul data-t="howl" data-html="1">
-        <li>只填「計算表」原本空白的格子，已經有值的不會蓋掉。</li>
-        <li><b class="warn">黃底</b>：單價表有好幾筆（先填最新日期），或好幾家下包（先填最便宜），其他候選在出處檔。</li>
-        <li><b class="bad">紅底</b>：找不到，請人工填。原因直接寫在那一列的 R 欄（備考），出處檔「找不到」分頁也有整理。</li>
-        <li>N 欄（単価）空白的會接到報價欄（=AA），已經有東西的不動。</li>
-        <li>新填的格子沿用原本表格的字型和數字格式。</li>
-        <li>出處檔「參考資料」一欄寫廠商、品名、單價、日期、採購單號和單價表第幾列，可以回單價表核對。</li>
-        <li>出處檔「寫法對照表」：客戶的寫法 → 我方單價表品名，同一種寫法只列一次；「判斷基準」分頁寫怎麼判斷（中日文）。</li>
-      </ul>
-    </details>
-  </div>
-</div>
-
-<details class="card"><summary data-t="rules">填入規則（照 12/1 報價教學）</summary>
-<ul data-t="rulesl" data-html="1">
-  <li>多種後綴時：BA/EP 選「無縫」→ 厚度選台灣最常買的那種 → 最新日期</li>
-  <li>Pipe：用尺寸＋材質＋BA/EP/AP 找 Tube/Pipe（單位 M）→ 台灣價 × 匯率 × 運費稅 ＝ 日本成本 → × 倍率 ＝ 報價</li>
-  <li>Fittings：BA/AP 抓 Union × 4；EP 抓 Gland＋Nut＋Gasket 各 × 3；3/4" 以上再加 90° Elbow × 6</li>
-  <li>Support：24m 點放固定值，其他長度按米換算</li>
-  <li>設計：25A 以下用基準值，以上按 A 數等比（50A × 2、100A × 4）</li>
-  <li>焊接、測試、管理、交通住宿：只在有放下包報價時才填；好幾家時先填最便宜的</li>
-  <li>單價用「單價」欄（未稅），不用含稅單價</li>
-</ul></details>
-</div>
+<div class="dock"><div class="in">
+  <button class="go" id="go" disabled data-t="go">自動填入</button>
+  <div class="msg" id="msg" data-t="hint">先放單價表和報價單</div>
+</div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="engine.js"></script>
 <script>
-const VERSION = '1.0.4';
+const VERSION = '1.0.5';
 const JA = {
-  ver: 'バージョン', upd: '更新', title: '見積書 自動入力', h1: '① ファイルを入れる',
+  ver: 'バージョン', upd: '更新', title: '見積書 自動入力', h1: 'ファイルを入れる',
   fp: '台湾本社 購入単価表（必須）', fpx: '例：2026採購10月份單價表.xlsx',
-  fq: '客先見積書（必須・「計算表」シートが必要）', fqx: '例：RC2026120101A … 成本分析及報價單.xlsx',
-  fv: '下請け見積（任意・複数選択可）', fvx: 'ある場合のみ溶接・試験・管理・交通宿泊を入力。同じ項目に複数社ある場合は最安を入れて黄色、他社は出典ファイルに記載',
-  local: 'ファイルはこのパソコンのブラウザ内だけで処理し、どこにもアップロードしません。',
-  h2: '② パラメータ（初期値・変更可）', rate: '為替（台湾元→円）', ship: '運賃・税', mult: '見積倍率（ファイルに設定済みならそちらを使用）',
-  sup: 'Support 見積（24m 1点あたり）', des: '設計原価（25A 以下・1点あたり）',
-  pnote: 'この値は計算表の上（X9〜Z13）に書き込まれます。Excel で1セル変えれば表全体が連動します。',
-  go: '③ 自動入力', how: '結果の見方', rules: '入力ルール（12/1 見積勉強会のとおり）',
+  fq: '客先見積書（必須）', fqx: '「計算表」シートが必要',
+  fv: '下請け見積（任意・複数可）', fvx: 'ある場合のみ溶接・試験・管理・交通宿泊を入力。複数社なら最安',
+  local: 'ファイルはこの端末のブラウザ内だけで処理し、アップロードしません。',
+  h2: 'パラメータ（初期値・変更可）', rate: '為替（台湾元→円）', ship: '運賃・税', mult: '見積倍率（ファイル優先）',
+  sup: 'Support（24m／点）', des: '設計原価（≦25A／点）',
+  pnote: '計算表 X9〜Z13 に書き込みます。Excel で1セル変えれば表全体が連動します。',
+  h3: '結果', t1: '入力済み', t2: '複数から1件', t3: '見つからない（黄色）',
+  go: '自動入力', hint: '単価表と見積書を入れてください',
+  how: '結果の見方', rules: '入力ルール（12/1 見積勉強会）',
   howl: `<li>「計算表」の空欄だけに入力。値があるセルは上書きしません。</li>
-        <li><b class="warn">黄色</b>：単価表に複数件（購入日が最新のものを採用）、または下請けが複数社（最安を採用）。他の候補は出典ファイルに。</li>
-        <li><b class="bad">赤</b>：見つからない。手入力してください。理由はその行の R 列（備考）と出典ファイル「找不到」シートに。</li>
-        <li>N 列（単価）が空欄なら見積欄（=AA）につなぎます。既に入っているものは触りません。</li>
-        <li>新しく入れたセルは元の表のフォント・数値書式に合わせます。</li>
-        <li>出典ファイル「參考資料」列：メーカー・品名・単価・日付・発注番号・単価表の行番号。単価表で照合できます。</li>
-        <li>出典ファイル「寫法對照表」：客先の書き方 → 当社単価表の品名（同じ書き方は1行）。「判斷基準」シートに判断基準（中・日）。</li>`,
-  rulesl: `<li>品名の後ろの違い：BA/EP はシームレス（無縫）→ 肉厚は台湾で最も多く購入しているもの → 最新日付</li>
-  <li>Pipe：サイズ＋材質＋BA/EP/AP で Tube/Pipe（単位 M）を検索 → 台湾価格 × 為替 × 運賃税 ＝ 日本原価 → × 倍率 ＝ 見積</li>
-  <li>Fittings：BA/AP は Union × 4、EP は Gland＋Nut＋Gasket 各 × 3、3/4" 以上は 90° Elbow × 6 を追加</li>
-  <li>Support：24m の点は固定値、他の長さはメートル換算</li>
-  <li>設計：25A 以下は基準値、それ以上は A 数に比例（50A × 2、100A × 4）</li>
-  <li>溶接・試験・管理・交通宿泊：下請け見積がある場合のみ。複数社なら最安</li>
-  <li>単価は「單價」列（税抜）を使用</li>`
+    <li>X〜AA の数字はフォント統一・桁区切り・色や枠なし。</li>
+    <li><span class="ybg">黄色</span>＝単価表に見つからない。手入力してください。理由はその行の R 列。</li>
+    <li>N 列（単価）が空欄なら見積（=AA）につなぎます。既存値は触りません。</li>
+    <li>右側の説明欄（AC 列）は整理した計算ルールに置き換えます。</li>
+    <li>出典ファイル：找不到／多筆取一／全部出處／寫法對照表／判斷基準（中・日）。</li>`,
+  rulesl: `<li>日本原価＝台湾価格 × 為替 × 運賃税；見積＝原価 × 倍率</li>
+    <li>Pipe：サイズ・材質・BA/EP/AP 一致；Hookup は全てシームレス；肉厚は台湾で最も多く購入しているもの；同じ品名は最新購入日</li>
+    <li>Fittings：BA/AP＝Union × 4；EP＝Gland＋Nut＋Gasket 各 × 3；3/4" 以上は 90° Elbow × 6 を追加</li>
+    <li>Support：24m の点は固定値、他の長さはメートル換算</li>
+    <li>設計：25A 以下は基準値、それ以上は A 数に比例（50A × 2、100A × 4）</li>
+    <li>溶接・試験・管理・交通宿泊：下請け見積がある場合のみ、複数社なら最安</li>
+    <li>単価は「單價」列（税抜）</li>`
 };
 const ZH = {};
 document.querySelectorAll('[data-t]').forEach(el => { ZH[el.dataset.t] = el.dataset.html ? el.innerHTML : el.textContent; });
 let LANG = 'zh';
 try { LANG = localStorage.getItem('lang') || (navigator.language.startsWith('ja') ? 'ja' : 'zh'); } catch (e) {}
 const T = (zh, ja) => LANG === 'ja' ? ja : zh;
+const $ = id => document.getElementById(id);
 function applyLang() {
   const d = LANG === 'ja' ? JA : ZH;
-  document.querySelectorAll('[data-t]').forEach(el => { const v = d[el.dataset.t]; if (v == null || el.closest('label.ok') && el.tagName === 'SPAN') return; if (el.dataset.html) el.innerHTML = v; else el.textContent = v; });
+  document.querySelectorAll('[data-t]').forEach(el => {
+    const v = d[el.dataset.t]; if (v == null) return;
+    if (el.closest('label.ok') && el.tagName === 'SPAN') return;
+    if (el.id === 'msg' && el.dataset.busy) return;
+    if (el.dataset.html) el.innerHTML = v; else el.textContent = v;
+  });
   document.documentElement.lang = LANG === 'ja' ? 'ja' : 'zh-Hant';
   document.title = d.title;
-  document.getElementById('lang').textContent = LANG === 'ja' ? '中文' : '日本語';
+  $('lang').textContent = LANG === 'ja' ? '中文' : '日本語';
+  psum();
 }
-const $ = id => document.getElementById(id);
+function psum() {
+  const v = k => $('p_' + k).value;
+  $('psum').textContent = T(`匯率 ${v('rate')}・運費稅 ${v('ship')}・倍率 ${v('mult')}・Support ${(+v('support')).toLocaleString()}・設計 ${(+v('design')).toLocaleString()}`,
+    `為替 ${v('rate')}・運賃税 ${v('ship')}・倍率 ${v('mult')}・Support ${(+v('support')).toLocaleString()}・設計 ${(+v('design')).toLocaleString()}`);
+}
+document.querySelectorAll('.grid input').forEach(i => i.addEventListener('input', psum));
 const files = {};
+function ready() { $('go').disabled = !(files.p && files.q); }
 function bind(inp, lab, key) {
   $(inp).addEventListener('change', e => {
     const fs = [...e.target.files]; if (!fs.length) return;
-    files[key] = key === 'v' ? fs : fs[0]; $(lab).classList.add('ok'); $(lab).querySelector('span').textContent = '✓ ' + fs.map(f => f.name).join('、');
-    $('go').disabled = !(files.p && files.q);
+    files[key] = key === 'v' ? fs : fs[0]; $(lab).classList.add('ok'); $(lab).querySelector('.ic').textContent = '✓';
+    $(lab).querySelector('span').textContent = fs.map(f => f.name).join('、');
+    ready();
   });
 }
-document.getElementById('lang').addEventListener('click', () => { LANG = LANG === 'ja' ? 'zh' : 'ja'; try { localStorage.setItem('lang', LANG); } catch (e) {} applyLang(); });
+$('lang').addEventListener('click', () => { LANG = LANG === 'ja' ? 'zh' : 'ja'; try { localStorage.setItem('lang', LANG); } catch (e) {} applyLang(); });
 applyLang();
 bind('fp', 'lp', 'p'); bind('fq', 'lq', 'q'); bind('fv', 'lv', 'v');
 const buf = f => f.arrayBuffer().then(b => new Uint8Array(b));
@@ -153,37 +207,36 @@ const tick = () => new Promise(r => setTimeout(r, 30));
 
 $('go').addEventListener('click', async () => {
   const E = window.QuoteEngine; $('go').disabled = true; $('out').hidden = true;
-  const msg = t => { $('msg').className = 'msg'; $('msg').textContent = t; };
+  const msg = t => { $('msg').className = 'msg'; $('msg').dataset.busy = '1'; $('msg').textContent = t; };
   try {
     const cfg = {}; for (const k of ['rate', 'ship', 'mult', 'support', 'design']) cfg[k] = +$('p_' + k).value || E.DEFAULTS[k];
     msg(T('讀取台灣單價表…', '台湾単価表を読み込み中…')); await tick();
     const items = E.loadPriceTable(XLSX, await buf(files.p));
-    msg(T('讀取報價單計算表…（單價表 ' + items.length + ' 筆）', '計算表を読み込み中…（単価表 ' + items.length + ' 件）')); await tick();
+    msg(T('讀取計算表…（單價表 ' + items.length + ' 筆）', '計算表を読み込み中…（単価表 ' + items.length + ' 件）')); await tick();
     const qd = await buf(files.q);
     const calc = E.readCalc(XLSX, qd);
-    if (!calc.settingsFree) throw new Error(T('計算表 X9〜Z13 已經有東西，需要這幾格空著放參數', '計算表 X9〜Z13 に既に値があります。パラメータ用に空けてください'));
+    if (!calc.settingsFree) throw new Error(T('計算表 X9〜Z13 已經有別的東西，需要這幾格空著放參數', '計算表 X9〜Z13 に別の値があります。パラメータ用に空けてください'));
     let vendor = null;
     for (const f of files.v || []) vendor = E.readVendor(XLSX, await buf(f), f.name, vendor);
     msg(T('比對中…', '照合中…')); await tick();
     const p = E.plan(calc, items, vendor);
     msg(T('寫入 Excel…', 'Excel に書き込み中…')); await tick();
-    const out = await E.writeBack(JSZip, qd, p.writes, E.settingsWrites(calc, cfg));
+    const out = await E.writeBack(JSZip, qd, p.writes, E.settingsWrites(calc, cfg), { dataRows: calc.rows.map(r => r.r) });
     const src = E.sourceBook(XLSX, p.log);
     const base = files.q.name.replace(/\.xlsx$/i, '');
-    const url1 = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    const url2 = URL.createObjectURL(new Blob([src], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const url1 = URL.createObjectURL(new Blob([out], { type })), url2 = URL.createObjectURL(new Blob([src], { type }));
     const c = p.count;
-    const multNote = (calc.aa16 != null && calc.aa16 !== '' && +calc.aa16 !== cfg.mult) ? `<div class="warn" style="font-size:15px">${T(`檔案裡的報價倍率是 ${calc.aa16}，沿用檔案的（要改請改計算表 AA16）`, `ファイルの見積倍率 ${calc.aa16} を使用（変更は計算表 AA16）`)}</div>` : '';
-    $('sum').innerHTML = `<div class="ok">${T('填入', '入力')} <span class="n">${c.filled}</span> ${T('格', 'セル')}</div>` +
-      `<div class="warn">${T('多筆、已取一筆', '複数候補から1件採用')} <span class="n">${c.multi}</span> ${T('格', 'セル')}</div>` +
-      `<div class="bad">${T('找不到', '見つからない')} <span class="n">${c.notfound}</span> ${T('格（紅底）', 'セル（赤）')}</div>` +
-      `<div style="color:var(--sub);font-size:15px">${T('已有值、沒覆蓋', '既存値のため未上書き')} ${c.skipped} ${T('格', 'セル')}${vendor ? '' : T('・沒放下包報價，人工費欄空著', '・下請け見積なしのため工事費欄は空欄')}</div>` + multNote;
+    $('n1').textContent = c.filled.toLocaleString(); $('n2').textContent = c.multi.toLocaleString(); $('n3').textContent = c.notfound.toLocaleString();
+    const multNote = (calc.aa16 != null && calc.aa16 !== '' && +calc.aa16 !== cfg.mult) ? `<div class="warn">${T(`報價倍率沿用檔案的 ${calc.aa16}（要改請改計算表 AA16）`, `見積倍率はファイルの ${calc.aa16} を使用（変更は計算表 AA16）`)}</div>` : '';
+    $('sub').innerHTML = `${T('已有值沒覆蓋', '既存値のため未上書き')} ${c.skipped}${vendor ? '' : T('・沒放下包報價，人工費欄空著', '・下請け見積なし、工事費欄は空欄')}` + multNote;
     $('dl').innerHTML = `<a href="${url1}" download="${base}_自動填入.xlsx">${T('下載填好的報價單', '入力済み見積書をダウンロード')}</a>` +
       `<a class="alt" href="${url2}" download="${base}_出處與待確認.xlsx">${T('下載出處・對照表・判斷基準', '出典・対照表・判断基準をダウンロード')}</a>`;
-    $('out').hidden = false; msg(T('完成。', '完了。'));
+    $('out').hidden = false; msg(T('完成。往上看結果和下載', '完了。上の結果からダウンロード'));
+    $('out').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
     console.error(e); $('msg').className = 'msg err'; $('msg').textContent = T('出錯了：', 'エラー：') + e.message;
-  } finally { $('go').disabled = !(files.p && files.q); }
+  } finally { ready(); }
 });
 
 $('upd').addEventListener('click', async () => {
@@ -195,7 +248,7 @@ $('upd').addEventListener('click', async () => {
       if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
       location.reload();
     } else $('updmsg').textContent = T('已是最新版', '最新です');
-  } catch (e) { $('updmsg').textContent = T('無法檢查（離線或本機開啟）', '確認できません（オフラインまたはローカル）'); }
+  } catch (e) { $('updmsg').textContent = T('無法檢查（離線或本機開啟）', '確認できません（オフライン）'); }
 });
 </script>
 </body>

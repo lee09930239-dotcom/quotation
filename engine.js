@@ -163,8 +163,15 @@
         has: { N: filled(r, 13), R: filled(r, 17), X: filled(r, 23), Y: filled(r, 24), Z: filled(r, 25), AA: filled(r, 26) }
       });
     }
-    const settingsFree = [9, 10, 11, 12, 13].every(r => !filled(r, 23) && !filled(r, 25));
-    return { rows, aa16: val(16, 26), settingsFree, sheetNames: wb.SheetNames };
+    // 參數區空著、或是之前用這個工具寫進去的（可以重跑）
+    const settingsFree = /【參數】|【自動填入設定】/.test(String(val(9, 23) || '')) || [9, 10, 11, 12, 13].every(r => !filled(r, 23) && !filled(r, 25));
+    let note = 'empty';
+    for (let r = 16; r <= 30 && note !== 'other'; r++) for (let c = 28; c <= 31; c++) {
+      const v = val(r, c); if (v == null || v === '') continue;
+      note = /Fitting|BA AP|^EP$|Union|Gland|Elbow|設計費|25A|50A|100A|Support|【計算規則】|^[①-⑩]|^　　/.test(String(v)) || typeof v === 'number' ? (note === 'empty' ? 'template' : note) : 'other';
+      if (note === 'other') break;
+    }
+    return { rows, aa16: val(16, 26), settingsFree, noteArea: note, sheetNames: wb.SheetNames };
   }
 
   // ---------- 下包報價（選填） ----------
@@ -218,7 +225,7 @@
         if (!sp.size || !sp.mat) { mark(); continue; }
         const c = findTube(items, sp);
         if (!c.length) { mark(); continue; }
-        writes.push({ cell: 'X' + r, kind: 'n', v: c[0].price, mark: c.same > 1 ? 'yellow' : null });
+        writes.push({ cell: 'X' + r, kind: 'n', v: c[0].price });
         if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `X${r}*${RATE}*${SHIP}` });
         if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
         C.filled++; if (c.same > 1) C.multi++;
@@ -239,7 +246,7 @@
         const miss = parts.filter(p => !p[1].length).map(p => p[0]);
         if (miss.length) { mark(`單價表找不到 ${sp.size} ${sp.mat || ''} ${sp.fin} 的 ${miss.join('、')}`, parts); continue; }
         const f = parts.map(p => `${p[1][0].price}*${p[2]}`).join('+');
-        writes.push({ cell: 'X' + r, kind: 'f', v: f, mark: parts.some(p => p[1].length > 1) ? 'yellow' : null });
+        writes.push({ cell: 'X' + r, kind: 'f', v: f });
         if (free('Y')) writes.push({ cell: 'Y' + r, kind: 'n', v: 1 });
         if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `X${r}*Y${r}*${RATE}*${SHIP}` });
         if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
@@ -263,7 +270,7 @@
         vs = [].concat(vs).slice().sort((a, b) => a.price - b.price);
         const v = vs[0], many = vs.length > 1;
         if (row.has.Z) { skip('日本成本欄已有值，未覆蓋'); continue; }
-        writes.push({ cell: 'Z' + r, kind: 'n', v: v.price, mark: many ? 'yellow' : null });
+        writes.push({ cell: 'Z' + r, kind: 'n', v: v.price });
         if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
         C.filled++; if (many) C.multi++;
         log.push(Object.assign({}, base, { 結果: many ? '多家下包，已取最便宜' : '填入', 說明: '下包報價', 廠商: v.file, 單價: v.price, 下包檔位置: v.where,
@@ -276,7 +283,7 @@
       }
       function mark(why, parts) {
         C.notfound++;
-        writes.push({ cell: 'X' + r, kind: null, mark: 'red' });
+        writes.push({ cell: 'X' + r, kind: null, mark: 'nf' });
         const hint = parts ? parts.filter(p => p[1].length).map(p => `${p[0]}=${p[1][0].price}`).join('、') : '';
         const reason = why || `單價表找不到 ${sp.size || '?'} ${sp.mat || '?'} ${sp.fin || ''} 的管材`;
         if (!row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: '【待確認】' + reason });
@@ -297,7 +304,7 @@
   function colNum(L) { let n = 0; for (const ch of L) n = n * 26 + ch.charCodeAt(0) - 64; return n; }
   function splitRef(ref) { const m = ref.match(/^([A-Z]+)(\d+)$/); return [m[1], +m[2]]; }
 
-  async function writeBack(JSZip, data, writes, settings) {
+  async function writeBack(JSZip, data, writes, settings, opts) {
     const zip = await JSZip.loadAsync(data);
     const wbXml = await zip.file('xl/workbook.xml').async('string');
     const relXml = await zip.file('xl/_rels/workbook.xml.rels').async('string');
@@ -307,34 +314,35 @@
     const sheetPath = 'xl/' + target.replace(/^\/?xl\//, '').replace(/^\//, '');
     let xml = await zip.file(sheetPath).async('string');
 
-    // 樣式：在 styles.xml 加紅、黃底色
+    // 新格子的樣式：先照範本列同一欄，再照這一列的列樣式（避免變成預設字型）
+    const _cs = {};
+    const cellStyle = (ref) => { if (ref in _cs) return _cs[ref]; const m = xml.match(new RegExp('<c r="' + ref + '" s="(\\d+)"')); return (_cs[ref] = m ? +m[1] : null); };
+    const rowStyle = (r) => { const m = xml.match(new RegExp('<row [^>]*?r="' + r + '"[^>]*?>')); const s = m && m[0].match(/ s="(\\d+)"/); return s ? +s[1] : null; };
+
+    // 樣式：X〜AA 的數字一律「同字型、#,##0、不上色、不加框」；找不到的才黃底
     let sty = await zip.file('xl/styles.xml').async('string');
     const fillsM = sty.match(/<fills count="(\d+)">([\s\S]*?)<\/fills>/);
     const nFill = +fillsM[1];
-    const addFill = rgb => `<fill><patternFill patternType="solid"><fgColor rgb="${rgb}"/><bgColor indexed="64"/></patternFill></fill>`;
-    sty = sty.replace(fillsM[0], `<fills count="${nFill + 2}">${fillsM[2]}${addFill('FFFF9999')}${addFill('FFFFEB84')}</fills>`);
+    sty = sty.replace(fillsM[0], `<fills count="${nFill + 1}">${fillsM[2]}<fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill></fills>`);
     const xfsM = sty.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
     const xfList = xfsM[2].match(/<xf [^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g);
-    let nXf = +xfsM[1]; const extraXf = []; const xfCache = {};
-    function markedStyle(s, color) {
-      const key = s + color; if (xfCache[key] != null) return xfCache[key];
-      let xf = xfList[s] || xfList[0];
-      const fid = color === 'red' ? nFill : nFill + 1;
-      xf = xf.replace(/fillId="\d+"/, `fillId="${fid}"`);
-      if (!/fillId=/.test(xf)) xf = xf.replace('<xf ', `<xf fillId="${fid}" `);
-      if (/applyFill=/.test(xf)) xf = xf.replace(/applyFill="\d"/, 'applyFill="1"'); else xf = xf.replace('<xf ', '<xf applyFill="1" ');
-      extraXf.push(xf); xfCache[key] = nXf; return nXf++;
-    }
+    const baseXf = xfList[cellStyle('X' + FIRST_ROW) ?? rowStyle(FIRST_ROW) ?? 0] || xfList[0];
+    const fontId = (baseXf.match(/fontId="(\d+)"/) || [])[1] || '0';
+    // 粗體：找同字型名稱、有 <b/> 的 font；沒有就用一般
+    const fonts = (sty.match(/<fonts[^>]*>([\s\S]*?)<\/fonts>/)[1].match(/<font>[\s\S]*?<\/font>|<font\/>/g)) || [];
+    const fname = ((fonts[+fontId] || '').match(/<name val="([^"]+)"/) || [])[1];
+    let boldId = fonts.findIndex(f => /<b\/>/.test(f) && fname && f.includes(`val="${fname}"`) && !/<i\/>|<u/.test(f) && /theme="1"|rgb="FF000000"/.test(f));
+    if (boldId < 0) boldId = fontId;
+    let nXf = +xfsM[1]; const extraXf = [];
+    const mk = (fmt, font, fill, halign) => { extraXf.push(`<xf numFmtId="${fmt}" fontId="${font}" fillId="${fill}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${halign ? 'horizontal="' + halign + '" ' : ''}vertical="center"/></xf>`); return nXf++; };
+    const ST = { num: mk(3, fontId, 0), numY: mk(3, fontId, nFill), dec: mk(4, fontId, 0), text: mk(0, fontId, 0), title: mk(0, boldId, 0) };
+    const NUMCOLS = new Set(['X', 'Y', 'Z', 'AA']);
+    const dataRows = new Set((opts && opts.dataRows) || []);
 
     const byRow = {};
     const all = writes.slice();
     if (settings) for (const w of settings) all.push(w);
     for (const w of all) { const [c, r] = splitRef(w.cell); (byRow[r] = byRow[r] || []).push(Object.assign({ col: c }, w)); }
-
-    // 新格子的樣式：先照範本列同一欄，再照這一列的列樣式（避免變成預設字型）
-    const _cs = {};
-    const cellStyle = (ref) => { if (ref in _cs) return _cs[ref]; const m = xml.match(new RegExp('<c r="' + ref + '" s="(\\d+)"')); return (_cs[ref] = m ? +m[1] : null); };
-    const rowStyle = (r) => { const m = xml.match(new RegExp('<row [^>]*?r="' + r + '"[^>]*?>')); const s = m && m[0].match(/ s="(\\d+)"/); return s ? +s[1] : null; };
 
     const sd0 = xml.indexOf('<sheetData'), sd1 = xml.indexOf('</sheetData>');
     let head = xml.slice(0, sd0), body = xml.slice(sd0, sd1), tail = xml.slice(sd1);
@@ -361,7 +369,8 @@
         let s = old && (old.match(/ s="(\d+)"/) || [])[1];
         if (s != null) s = +s;
         else { s = w.like ? cellStyle(w.col + w.like) : null; if (s == null) s = rowStyle(r); if (s == null) s = cellStyle(w.col + 18) || rowStyle(18) || 0; }
-        if (w.mark) s = markedStyle(s, w.mark);
+        if (w.st) s = ST[w.st];
+        else if (NUMCOLS.has(w.col) && (dataRows.has(r) || w.kind === 'n')) s = w.mark === 'nf' ? ST.numY : (w.dec ? ST.dec : ST.num);
         const sAttr = s ? ` s="${s}"` : '';
         let c;
         if (w.kind === 'n') c = `<c r="${w.cell}"${sAttr}><v>${w.v}</v></c>`;
@@ -369,12 +378,23 @@
         else if (w.kind === 's') c = `<c r="${w.cell}"${sAttr} t="inlineStr"><is><t>${esc(w.v)}</t></is></c>`;
         else c = old ? old.replace(/ s="\d+"/, '').replace('<c ', `<c${sAttr} `.replace('<c s', '<c s')) : `<c r="${w.cell}"${sAttr}/>`;
         if (!w.kind && old) c = old.replace(/ s="\d+"/, '').replace(/^<c /, `<c${sAttr} `);
+        if (w.kind === 'del') { map.delete(w.col); continue; }
         map.set(w.col, c);
+      }
+      // 資料列的 X〜AA 原本就有的數字也統一格式（找不到的黃底除外）
+      if (dataRows.has(r)) for (const [col, c] of map) {
+        if (!NUMCOLS.has(col) || ws.some(w => w.col === col)) continue;
+        if (!/<v>|<f>|<f /.test(c) || / t="(s|inlineStr|str)"/.test(c)) continue;
+        map.set(col, c.replace(/ s="\d+"/, '').replace(/^<c /, `<c s="${ST.num}" `));
       }
       const sorted = [...map.entries()].sort((a, b) => colNum(a[0]) - colNum(b[0])).map(e => e[1]).join('');
       return ot + sorted + '</row>';
     }
 
+    // 被清掉的格子如果是合併儲存格的左上角，合併也拿掉
+    const delSet = new Set(all.filter(w => w.kind === 'del').map(w => w.cell));
+    xml = xml.replace(/<mergeCell ref="([A-Z]+\d+):[A-Z]+\d+"\/>/g, (a, tl) => delSet.has(tl) ? '' : a);
+    xml = xml.replace(/<mergeCells count="\d+">([\s\S]*?)<\/mergeCells>/, (a, b) => { const n = (b.match(/<mergeCell /g) || []).length; return n ? `<mergeCells count="${n}">${b}</mergeCells>` : ''; });
     if (extraXf.length) sty = sty.replace(xfsM[0], `<cellXfs count="${nXf}">${xfsM[2]}${extraXf.join('')}</cellXfs>`);
     zip.file('xl/styles.xml', sty);
     zip.file(sheetPath, xml);
@@ -386,14 +406,34 @@
 
   function settingsWrites(calc, cfg) {
     const w = [];
-    if (!calc.settingsFree) return w;
-    w.push({ cell: 'X9', kind: 's', v: '【自動填入設定】改這裡，整張表會跟著變' });
-    const L = [['X10', '匯率（台幣→日圓）', 'Z10', cfg.rate], ['X11', '運費・稅', 'Z11', cfg.ship], ['X12', 'Support 報價（24m 一個點，其他長度按米換算）', 'Z12', cfg.support], ['X13', '設計成本（25A 以下，每點）', 'Z13', cfg.design]];
-    for (const [a, t, b, v] of L) { w.push({ cell: a, kind: 's', v: t }); w.push({ cell: b, kind: 'n', v }); }
-    if (calc.aa16 == null || calc.aa16 === '') w.push({ cell: 'AA16', kind: 'n', v: cfg.mult });
-    w.push({ cell: 'Z16', kind: 's', v: '報價倍率 →' });
+    if (calc.settingsFree) {
+      w.push({ cell: 'X9', kind: 's', v: '【參數】改這裡，整張表跟著變', st: 'title' });
+      const L = [['X10', '匯率（台幣→日圓）', 'Z10', cfg.rate, 'dec'], ['X11', '運費・稅', 'Z11', cfg.ship, 'dec'], ['X12', 'Support（24m／點）', 'Z12', cfg.support, 'num'], ['X13', '設計成本（≦25A／點）', 'Z13', cfg.design, 'num']];
+      for (const [a, t, b, v, f] of L) { w.push({ cell: a, kind: 's', v: t, st: 'text' }); w.push({ cell: b, kind: 'n', v, st: f }); }
+      w.push({ cell: 'Z16', kind: 's', v: '報價倍率', st: 'text' });
+    }
+    if (calc.aa16 == null || calc.aa16 === '') w.push({ cell: 'AA16', kind: 'n', v: cfg.mult, st: 'dec' });
+    // 右邊說明欄（AC16〜）：空的、或是原本那張 Fitting／設計費的小表，就換成整理過的規則
+    if (calc.noteArea !== 'other') {
+      for (let r = 16; r <= 30; r++) for (const c of ['AC', 'AD', 'AE', 'AF']) w.push({ cell: c + r, kind: 'del' });
+      RULES.forEach((t, k) => w.push({ cell: 'AC' + (16 + k), kind: 's', v: t, st: k ? 'text' : 'title' }));
+    }
     return w;
   }
+  const RULES = [
+    '【計算規則】',
+    '① 日本成本 ＝ 台灣價格 × 匯率(Z10) × 運費・稅(Z11)',
+    '② 報價 ＝ 日本成本 × 報價倍率(AA16)；N 単価 ＝ 報價',
+    '③ Pipe：同尺寸・材質・BA/EP/AP，Hookup 一律無縫',
+    '　　厚度取台灣最常買的；同品名取最新採購日',
+    '④ Fittings：BA/AP ＝ Union × 4；EP ＝ (Gland＋Nut＋Gasket) × 3',
+    '　　3/4" 以上再加 90° Elbow × 6',
+    '⑤ Support：24m 點 ＝ Z12，其他長度按米換算',
+    '⑥ 設計：25A 以下 ＝ Z13；以上按 A 數等比（50A × 2、100A × 4）',
+    '⑦ 焊接・測試・管理・交通住宿 ＝ 下包報價（多家取最便宜）',
+    '⑧ 黃底 ＝ 單價表找不到，請人工填（原因在 R 欄）',
+    '⑨ 每格的出處、寫法對照表、判斷基準 → 另一個「出處」Excel'
+  ];
 
   // 寫法對照表：客戶的寫法 → 我方單價表的品名，同一種寫法只列一次
   function mapping(log) {
