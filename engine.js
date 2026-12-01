@@ -160,7 +160,7 @@
       rows.push({
         r, pou: String(pou), type: String(pou).split(' ')[0], cat: val(r, 2), item: String(val(r, 3) || ''),
         desc: val(r, 4), spec: parseSpec(val(r, 4), val(r, 7), val(r, 8), val(r, 9)), len: val(r, 10), qty: val(r, 11),
-        has: { X: filled(r, 23), Y: filled(r, 24), Z: filled(r, 25), AA: filled(r, 26) }
+        has: { N: filled(r, 13), R: filled(r, 17), X: filled(r, 23), Y: filled(r, 24), Z: filled(r, 25), AA: filled(r, 26) }
       });
     }
     const settingsFree = [9, 10, 11, 12, 13].every(r => !filled(r, 23) && !filled(r, 25));
@@ -198,7 +198,15 @@
     const src = (it) => it ? { 料件編號: it.code, 品名規格: it.name, 單價表規格: it.spec, 廠商: it.vendor, 採購單號: it.po, 採購日期: fmtDate(it.date), 幣別: it.cur, 單價: it.price, 單位: it.unit, 單價表列: it.row } : {};
     const others = (c) => c.slice(1, 6).map(it => `${it.price}（${it.vendor} ${fmtDate(it.date)} 第${it.row}列）`).join('；');
 
+    // 範本列：每個項目第一次出現的那一列（通常是 PIPE 1-1 那 8 列），新格子照它的字型和數字格式
+    const tpl = {};
+    for (const row of calc.rows) if (tpl[row.item] == null) tpl[row.item] = row.r;
+    const _push = writes.push.bind(writes);
+    let curItem = null;
+    writes.push = (...ws) => _push(...ws.map(w => Object.assign({ like: tpl[curItem] }, w)));
+
     for (const row of calc.rows) {
+      curItem = row.item;
       const r = row.r, sp = row.spec, base = { 計算表列: r, POU: row.pou, 項目: row.item, 計算表規格: row.desc };
       const free = k => !row.has[k];
       const skip = (why) => { C.skipped++; log.push(Object.assign({}, base, { 結果: '略過', 說明: why })); };
@@ -229,7 +237,7 @@
         const iv = inchValue(sp.size);
         if (iv != null && iv >= 0.75) parts.push(['90° Elbow', findPart(items, sp, 'ELBOW', { exclude: /45度|REDUCING|TEE|SWG|PT/ }), 6]);
         const miss = parts.filter(p => !p[1].length).map(p => p[0]);
-        if (miss.length) { mark('找不到：' + miss.join('、'), parts); continue; }
+        if (miss.length) { mark(`單價表找不到 ${sp.size} ${sp.mat || ''} ${sp.fin} 的 ${miss.join('、')}`, parts); continue; }
         const f = parts.map(p => `${p[1][0].price}*${p[2]}`).join('+');
         writes.push({ cell: 'X' + r, kind: 'f', v: f, mark: parts.some(p => p[1].length > 1) ? 'yellow' : null });
         if (free('Y')) writes.push({ cell: 'Y' + r, kind: 'n', v: 1 });
@@ -270,9 +278,17 @@
         C.notfound++;
         writes.push({ cell: 'X' + r, kind: null, mark: 'red' });
         const hint = parts ? parts.filter(p => p[1].length).map(p => `${p[0]}=${p[1][0].price}`).join('、') : '';
-        log.push(Object.assign({}, base, { 結果: '找不到', 說明: (why || `單價表找不到 ${sp.mat || '?'} ${sp.fin} ${sp.size || '?'} 的 Tube/Pipe`) + (hint ? '（已找到：' + hint + '）' : '') }));
+        const reason = why || `單價表找不到 ${sp.size || '?'} ${sp.mat || '?'} ${sp.fin || ''} 的管材`;
+        if (!row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: '【待確認】' + reason });
+        log.push(Object.assign({}, base, { 結果: '找不到', 說明: reason + (hint ? '（已找到：' + hint + '）' : '') }));
       }
     }
+    // N（単価）：空白的接到報價欄 AA，跟範本列一樣（=AA列）。已經有東西的不動。
+    for (const row of calc.rows) {
+      if (row.has.N) continue;
+      curItem = row.item; writes.push({ cell: 'N' + row.r, kind: 'f', v: 'AA' + row.r });
+    }
+    writes.push = _push;
     return { writes, log, count: C };
   }
 
@@ -315,6 +331,11 @@
     if (settings) for (const w of settings) all.push(w);
     for (const w of all) { const [c, r] = splitRef(w.cell); (byRow[r] = byRow[r] || []).push(Object.assign({ col: c }, w)); }
 
+    // 新格子的樣式：先照範本列同一欄，再照這一列的列樣式（避免變成預設字型）
+    const _cs = {};
+    const cellStyle = (ref) => { if (ref in _cs) return _cs[ref]; const m = xml.match(new RegExp('<c r="' + ref + '" s="(\\d+)"')); return (_cs[ref] = m ? +m[1] : null); };
+    const rowStyle = (r) => { const m = xml.match(new RegExp('<row [^>]*?r="' + r + '"[^>]*?>')); const s = m && m[0].match(/ s="(\\d+)"/); return s ? +s[1] : null; };
+
     const sd0 = xml.indexOf('<sheetData'), sd1 = xml.indexOf('</sheetData>');
     let head = xml.slice(0, sd0), body = xml.slice(sd0, sd1), tail = xml.slice(sd1);
     if (/<sheetData\/>/.test(body)) { body = '<sheetData>'; tail = '</sheetData>' + tail.replace('</sheetData>', ''); }
@@ -337,7 +358,9 @@
       const map = new Map(cells.map(c => [c.match(/ r="([A-Z]+)\d+"/)[1], c]));
       for (const w of ws) {
         const old = map.get(w.col);
-        let s = old && (old.match(/ s="(\d+)"/) || [])[1]; s = s ? +s : 0;
+        let s = old && (old.match(/ s="(\d+)"/) || [])[1];
+        if (s != null) s = +s;
+        else { s = w.like ? cellStyle(w.col + w.like) : null; if (s == null) s = rowStyle(r); if (s == null) s = cellStyle(w.col + 18) || rowStyle(18) || 0; }
         if (w.mark) s = markedStyle(s, w.mark);
         const sAttr = s ? ` s="${s}"` : '';
         let c;
@@ -372,17 +395,22 @@
     return w;
   }
 
+  // 出處檔：一列一件事。哪一格、填了多少、參考了哪一筆（或為什麼找不到）
   function sourceBook(XLSX, log) {
+    const ref = l => l.廠商 == null ? '' : [l.廠商, l.品名規格, l.單價表規格, l.單價 != null ? l.單價 + ' 元/' + (l.單位 || '') : '', l.採購日期, l.採購單號 ? 'PO ' + l.採購單號 : '', l.單價表列 ? '單價表第 ' + l.單價表列 + ' 列' : (l.下包檔位置 || '')].filter(Boolean).join('｜');
+    const row = l => ({ 列: l.計算表列, POU: l.POU, 項目: l.項目, 規格: l.計算表規格, 結果: l.結果, 說明: l.說明, 參考資料: ref(l), 其他候選: l.其他候選 || '' });
     const wb = XLSX.utils.book_new();
-    const todo = log.filter(l => l.結果 === '找不到' || l.結果.startsWith('多筆'));
-    const add = (rows, name) => {
+    const add = (rows, name, cols) => {
       const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 說明: '沒有資料' }]);
-      ws['!cols'] = [8, 12, 22, 30, 14, 40, 50, 20, 40, 24, 8, 16, 11, 6, 9, 6, 9].map(w => ({ wch: w }));
+      ws['!cols'] = cols.map(w => ({ wch: w }));
       ws['!autofilter'] = { ref: ws['!ref'] };
       XLSX.utils.book_append_sheet(wb, ws, name);
     };
-    add(todo, '待確認');
-    add(log, '全部出處');
+    const nf = log.filter(l => l.結果 === '找不到').map(l => ({ 列: l.計算表列, POU: l.POU, 項目: l.項目, 規格: l.計算表規格, 為什麼找不到: l.說明 }));
+    const multi = log.filter(l => /^多/.test(l.結果)).map(row);
+    add(nf, '找不到', [7, 12, 22, 28, 70]);
+    add(multi, '多筆已取一筆', [7, 12, 22, 28, 14, 26, 90, 70]);
+    add(log.filter(l => l.結果 !== '略過').map(row), '全部出處', [7, 12, 22, 28, 14, 26, 90, 70]);
     return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
   }
 

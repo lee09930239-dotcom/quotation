@@ -40,7 +40,7 @@ ul{padding-left:20px;margin:6px 0}
 </head>
 <body><div class="wrap">
 <h1>報價單自動填入</h1>
-<div class="ver">版本 <b id="ver">1.0.2</b> <button class="sm" id="upd">更新版本</button> <span id="updmsg"></span></div>
+<div class="ver">版本 <b id="ver">1.0.3</b> <button class="sm" id="upd">更新版本</button> <span id="updmsg"></span></div>
 
 <div class="card">
   <h2>① 放檔案</h2>
@@ -72,8 +72,10 @@ ul{padding-left:20px;margin:6px 0}
       <ul>
         <li>只填「計算表」原本空白的格子，已經有值的不會蓋掉。</li>
         <li><b class="warn">黃底</b>：單價表有好幾筆（先填最新日期），或好幾家下包（先填最便宜），其他候選在出處檔。</li>
-        <li><b class="bad">紅底</b>：找不到，請人工填。原因寫在出處檔「待確認」分頁。</li>
-        <li>出處檔每一行都有料件編號、廠商、採購單號、日期和「單價表列」，可以回單價表核對。</li>
+        <li><b class="bad">紅底</b>：找不到，請人工填。原因直接寫在那一列的 R 欄（備考），出處檔「找不到」分頁也有整理。</li>
+        <li>N 欄（単価）空白的會接到報價欄（=AA），已經有東西的不動。</li>
+        <li>新填的格子沿用原本表格的字型和數字格式。</li>
+        <li>出處檔「參考資料」一欄寫廠商、品名、單價、日期、採購單號和單價表第幾列，可以回單價表核對。</li>
       </ul>
     </details>
   </div>
@@ -95,7 +97,7 @@ ul{padding-left:20px;margin:6px 0}
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="engine.js"></script>
 <script>
-const VERSION = '1.0.2';
+const VERSION = '1.0.3';
 const $ = id => document.getElementById(id);
 const files = {};
 function bind(inp, lab, key) {
