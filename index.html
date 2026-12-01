@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>報價單自動填入</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--sub:#5b6470;--line:#dde1e6;--pri:#1f6feb;--ok:#1a7f37;--warn:#b58100;--bad:#cf222e}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#181c22;--ink:#e6e9ed;--sub:#9aa4b1;--line:#2c333b;--pri:#4c8dff;--ok:#3fb950;--warn:#d4a72c;--bad:#f85149}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;
+  padding:calc(env(safe-area-inset-top) + 44px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+.wrap{max-width:720px;margin:0 auto}
+h1{font-size:24px;margin:0 0 2px}
+.ver{color:var(--sub);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
+.card h2{font-size:17px;margin:0 0 10px}
+label.file{display:block;border:2px dashed var(--line);border-radius:10px;padding:14px;margin:8px 0;cursor:pointer;min-height:44px}
+label.file.ok{border-color:var(--ok);border-style:solid}
+label.file b{display:block}
+label.file span{color:var(--sub);font-size:14px;word-break:break-all}
+input[type=file]{display:none}
+.grid{display:grid;grid-template-columns:1fr 120px;gap:8px 10px;align-items:center}
+.grid input{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:16px;background:var(--bg);color:var(--ink);min-height:44px}
+button{font-size:17px;border:0;border-radius:10px;padding:12px 18px;min-height:44px;cursor:pointer}
+.go{background:var(--pri);color:#fff;width:100%;font-weight:600}
+.go:disabled{opacity:.45;cursor:default}
+.sm{background:transparent;border:1px solid var(--line);color:var(--ink);font-size:14px;padding:6px 12px;min-height:36px}
+.sum{font-size:20px;line-height:1.7}
+.sum .n{font-weight:700}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.dl{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.dl a{display:block;text-align:center;background:var(--ok);color:#fff;text-decoration:none;border-radius:10px;padding:12px;font-weight:600}
+.dl a.alt{background:var(--warn)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--sub)}
+ul{padding-left:20px;margin:6px 0}
+.msg{color:var(--sub);font-size:14px;min-height:20px}
+.err{color:var(--bad);font-weight:600}
+</style>
+</head>
+<body><div class="wrap">
+<h1>報價單自動填入</h1>
+<div class="ver">版本 <b id="ver">1.0.1</b> <button class="sm" id="upd">更新版本</button> <span id="updmsg"></span></div>
+
+<div class="card">
+  <h2>① 放檔案</h2>
+  <label class="file" id="lp"><b>台灣本社採購單價表（必填）</b><span>例：2026採購10月份單價表.xlsx</span><input type="file" id="fp" accept=".xlsx,.xls"></label>
+  <label class="file" id="lq"><b>客戶報價單（必填，要有「計算表」分頁）</b><span>例：RC2026120101A … 成本分析及報價單.xlsx</span><input type="file" id="fq" accept=".xlsx"></label>
+  <label class="file" id="lv"><b>下包報價（選填）</b><span>有提供才會填焊接、測試、管理、交通住宿；沒有就空著</span><input type="file" id="fv" accept=".xlsx"></label>
+  <div class="msg">檔案只在這台電腦的瀏覽器裡處理，不會上傳到任何地方。</div>
+</div>
+
+<div class="card">
+  <h2>② 參數（預設值，可改）</h2>
+  <div class="grid">
+    <div>匯率（台幣→日圓）</div><input id="p_rate" type="number" step="0.01" value="5">
+    <div>運費・稅</div><input id="p_ship" type="number" step="0.01" value="1.25">
+    <div>報價倍率（檔案裡已有就沿用檔案的）</div><input id="p_mult" type="number" step="0.01" value="1.4">
+    <div>Support 報價（24m 一個點）</div><input id="p_support" type="number" step="1000" value="80000">
+    <div>設計成本（25A 以下，每點）</div><input id="p_design" type="number" step="1000" value="196000">
+  </div>
+  <div class="msg">這些值會寫進計算表上方（X9〜Z13），之後在 Excel 裡改一格，整張表會跟著變。</div>
+</div>
+
+<div class="card">
+  <button class="go" id="go" disabled>③ 自動填入</button>
+  <div class="msg" id="msg"></div>
+  <div id="out" hidden>
+    <div class="sum" id="sum"></div>
+    <div class="dl" id="dl"></div>
+    <details><summary>怎麼看結果</summary>
+      <ul>
+        <li>只填「計算表」原本空白的格子，已經有值的不會蓋掉。</li>
+        <li><b class="warn">黃底</b>：單價表有好幾筆，先填最新日期那筆，其他候選在出處檔。</li>
+        <li><b class="bad">紅底</b>：找不到，請人工填。原因寫在出處檔「待確認」分頁。</li>
+        <li>出處檔每一行都有料件編號、廠商、採購單號、日期和「單價表列」，可以回單價表核對。</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<details class="card"><summary>填入規則（照 12/1 報價教學）</summary>
+<ul>
+  <li>多種後綴時：BA/EP 選「無縫」→ 厚度選台灣最常買的那種 → 最新日期</li>
+  <li>Pipe：用尺寸＋材質＋BA/EP/AP 找 Tube/Pipe（單位 M）→ 台灣價 × 匯率 × 運費稅 ＝ 日本成本 → × 倍率 ＝ 報價</li>
+  <li>Fittings：BA/AP 抓 Union × 4；EP 抓 Gland＋Nut＋Gasket 各 × 3；3/4" 以上再加 90° Elbow × 6</li>
+  <li>Support：24m 點放固定值，其他長度按米換算</li>
+  <li>設計：25A 以下用基準值，以上按 A 數等比（50A × 2、100A × 4）</li>
+  <li>焊接、測試、管理、交通住宿：只在有放下包報價時才填</li>
+  <li>單價用「單價」欄（未稅），不用含稅單價</li>
+</ul></details>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="engine.js"></script>
+<script>
+const VERSION = '1.0.1';
+const $ = id => document.getElementById(id);
+const files = {};
+function bind(inp, lab, key) {
+  $(inp).addEventListener('change', e => {
+    const f = e.target.files[0]; if (!f) return;
+    files[key] = f; $(lab).classList.add('ok'); $(lab).querySelector('span').textContent = '✓ ' + f.name;
+    $('go').disabled = !(files.p && files.q);
+  });
+}
+bind('fp', 'lp', 'p'); bind('fq', 'lq', 'q'); bind('fv', 'lv', 'v');
+const buf = f => f.arrayBuffer().then(b => new Uint8Array(b));
+const tick = () => new Promise(r => setTimeout(r, 30));
+
+$('go').addEventListener('click', async () => {
+  const E = window.QuoteEngine; $('go').disabled = true; $('out').hidden = true;
+  const msg = t => { $('msg').className = 'msg'; $('msg').textContent = t; };
+  try {
+    const cfg = {}; for (const k of ['rate', 'ship', 'mult', 'support', 'design']) cfg[k] = +$('p_' + k).value || E.DEFAULTS[k];
+    msg('讀取台灣單價表…'); await tick();
+    const items = E.loadPriceTable(XLSX, await buf(files.p));
+    msg('讀取報價單計算表…（單價表 ' + items.length + ' 筆）'); await tick();
+    const qd = await buf(files.q);
+    const calc = E.readCalc(XLSX, qd);
+    if (!calc.settingsFree) throw new Error('計算表 X9〜Z13 已經有東西，第一版需要這幾格空著放參數');
+    const vendor = files.v ? E.readVendor(XLSX, await buf(files.v)) : null;
+    msg('比對中…'); await tick();
+    const p = E.plan(calc, items, vendor);
+    msg('寫入 Excel…'); await tick();
+    const out = await E.writeBack(JSZip, qd, p.writes, E.settingsWrites(calc, cfg));
+    const src = E.sourceBook(XLSX, p.log);
+    const base = files.q.name.replace(/\.xlsx$/i, '');
+    const url1 = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const url2 = URL.createObjectURL(new Blob([src], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const c = p.count;
+    const multNote = (calc.aa16 != null && calc.aa16 !== '' && +calc.aa16 !== cfg.mult) ? `<div class="warn" style="font-size:15px">檔案裡的報價倍率是 ${calc.aa16}，沿用檔案的（要改請改計算表 AA16）</div>` : '';
+    $('sum').innerHTML = `<div class="ok">填入 <span class="n">${c.filled}</span> 格</div>` +
+      `<div class="warn">多筆、已取最新 <span class="n">${c.multi}</span> 格</div>` +
+      `<div class="bad">找不到 <span class="n">${c.notfound}</span> 格（紅底）</div>` +
+      `<div style="color:var(--sub);font-size:15px">已有值、沒覆蓋 ${c.skipped} 格${vendor ? '' : '・沒放下包報價，人工費欄空著'}</div>` + multNote;
+    $('dl').innerHTML = `<a href="${url1}" download="${base}_自動填入.xlsx">下載填好的報價單</a>` +
+      `<a class="alt" href="${url2}" download="${base}_出處與待確認.xlsx">下載出處與待確認清單</a>`;
+    $('out').hidden = false; msg('完成。');
+  } catch (e) {
+    console.error(e); $('msg').className = 'msg err'; $('msg').textContent = '出錯了：' + e.message;
+  } finally { $('go').disabled = !(files.p && files.q); }
+});
+
+$('upd').addEventListener('click', async () => {
+  $('updmsg').textContent = '檢查中…';
+  try {
+    const v = await fetch('version.json', { cache: 'no-store' }).then(r => r.json());
+    if (v.version !== VERSION) {
+      $('updmsg').textContent = '有新版 ' + v.version + '，重新載入…';
+      if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+      location.reload();
+    } else $('updmsg').textContent = '已是最新版';
+  } catch (e) { $('updmsg').textContent = '無法檢查（離線或本機開啟）'; }
+});
+</script>
+</body>
+</html>

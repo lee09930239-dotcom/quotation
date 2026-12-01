@@ -1,0 +1,383 @@
+/* 報價單自動填入引擎 — 瀏覽器與 Node 共用
+ * 依賴：XLSX (SheetJS) 讀檔、JSZip 改寫 xlsx（保留原檔所有格式、外部連結、公式）
+ */
+(function (root) {
+  'use strict';
+
+  const DEFAULTS = { rate: 5, ship: 1.25, mult: 1.4, support: 80000, design: 196000 };
+  const CALC_SHEET = '計算表';
+  const FIRST_ROW = 18;
+
+  // ---------- 尺寸處理 ----------
+  const INCH_TO_A = {
+    '1/8': 6, '1/4': 8, '3/8': 10, '1/2': 15, '5/8': 15, '3/4': 20, '1': 25,
+    '1-1/4': 32, '1-1/2': 40, '2': 50, '2-1/2': 65, '3': 80, '4': 100, '5': 125, '6': 150, '8': 200
+  };
+  function normSize(s) {
+    if (s == null) return '';
+    s = String(s).replace(/[”″]/g, '"').replace(/\s+/g, ' ').trim();
+    s = s.replace(/^(\d+) (\d+\/\d+)"/, '$1-$2"');           // 1 1/2" → 1-1/2"
+    const m = s.match(/^(\d+(?:-\d+\/\d+)?(?:\/\d+)?)"/);
+    if (m) return m[1] + '"';
+    const a = s.match(/^(\d+(?:\.\d+)?)A\b/i);
+    if (a) return a[1] + 'A';
+    const mm = s.match(/^(\d+(?:\.\d+)?)mm\b/i);
+    if (mm) return mm[1] + 'mm';
+    return '';
+  }
+  function sizeToA(size) {
+    if (!size) return null;
+    if (/A$/.test(size)) return parseFloat(size);
+    if (/"$/.test(size)) return INCH_TO_A[size.slice(0, -1)] || null;
+    if (/mm$/.test(size)) return parseFloat(size);
+    return null;
+  }
+  function inchValue(size) { // 3/4" → 0.75，用來判斷「3/4" 以上」
+    if (!/"$/.test(size)) { const a = sizeToA(size); return a == null ? null : a / 25; }
+    const t = size.slice(0, -1).split('-');
+    let v = 0;
+    for (const p of t) { if (p.includes('/')) { const [n, d] = p.split('/'); v += n / d; } else v += +p; }
+    return v;
+  }
+
+  // ---------- 台灣單價表 ----------
+  function parseDate(v) {
+    if (v instanceof Date) return v;
+    if (typeof v === 'number') return new Date(Math.round((v - 25569) * 86400000));
+    const m = String(v || '').match(/(\d{2,4})\/(\d{1,2})\/(\d{1,2})/);
+    if (!m) return null;
+    let y = +m[1]; if (y < 100) y += 2000;
+    return new Date(y, m[2] - 1, m[3]);
+  }
+  function fmtDate(d) { return d ? d.getFullYear() + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0') : ''; }
+
+  function loadPriceTable(XLSX, data) {
+    const wb = XLSX.read(data, { type: 'array', cellDates: false });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
+    const head = rows[0].map(h => String(h || '').trim());
+    const col = name => head.indexOf(name);
+    const iCode = col('料件編號'), iName = col('品名規格'), iSpec = col('規格'), iShort = col('簡稱'),
+      iPO = col('採購單號'), iDate = col('採購日期'), iCur = col('幣別'), iPrice = head.indexOf('單價'),
+      iUnit = col('採購單位');
+    if (iName < 0 || iPrice < 0) throw new Error('單價表找不到「品名規格」或「單價」欄，請確認是本社採購單價表');
+    const items = [];
+    for (let r = 1; r < rows.length; r++) {
+      const x = rows[r]; if (!x || !x[iName]) continue;
+      const price = +x[iPrice]; if (!isFinite(price) || price <= 0) continue;
+      const name = String(x[iName]).replace(/\s+/g, ' ').trim();
+      items.push({
+        row: r + 1, code: x[iCode], name, spec: x[iSpec] || '', vendor: x[iShort] || '', po: x[iPO] || '',
+        date: parseDate(x[iDate]), cur: x[iCur] || 'NTD', price, unit: x[iUnit] || '',
+        _n: ' ' + name.toUpperCase() + ' '
+      });
+    }
+    return items;
+  }
+
+  // 規則判斷
+  function hasSize(it, size) {
+    const n = it.name.replace(/[”″]/g, '"');
+    const esc = size.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // 尺寸前後不能接數字或 * ×（避免 1/4" 對到 1-1/4" 或 1/2"*1/4"）
+    const re = new RegExp('(^|[^0-9/\\-*×&])' + esc + '(?![0-9*×])', 'i');
+    if (!re.test(n)) return false;
+    if (/[*×]/.test(n.replace(/\d+mm\b/g, ''))) return false; // 異徑件排除
+    return true;
+  }
+  function matMatch(it, mat) {
+    const n = it._n;
+    if (mat === 'SUS316L') return / SUS316L? /.test(n);
+    if (mat === 'SUS304L') return / SUS304L? /.test(n);
+    return n.includes(' ' + mat.toUpperCase());
+  }
+  function finMatch(it, fin) { return fin ? it._n.includes(' ' + fin + ' ') : true; }
+  function pick(cands) {
+    cands.sort((a, b) => (b.date || 0) - (a.date || 0) || b.row - a.row);
+    return cands;
+  }
+
+  function stdThick(size) {
+    const iv = inchValue(size);
+    if (/"$/.test(size) && iv != null) { if (iv <= 0.5) return '1.0T'; if (iv <= 0.75) return '1.24T'; }
+    return '5S';
+  }
+  // 規則：BA/EP 選無縫 → 標準厚度 → 最新日期（沒有符合的就退回全部候選）
+  function findTube(items, sp) {
+    let c = findTubeAll(items, sp);
+    const all = c.slice(); const notes = [];
+    if (/^(BA|EP)$/.test(sp.fin)) { const x = c.filter(it => it.name.includes('無縫')); if (x.length) { c = x; notes.push('無縫'); } }
+    // 厚度：選台灣最常買的那一種（採購筆數最多）
+    const th = it => (it.name.match(/ (\d+(?:\.\d+)?T|\d+S) /) || [])[1] || '';
+    const cnt = {}; for (const it of c) { const k = th(it); if (k) cnt[k] = (cnt[k] || 0) + 1; }
+    const best = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+    if (best) { c = c.filter(it => th(it) === best); notes.push(best + '（最常買，' + cnt[best] + ' 筆）'); }
+    c = pick(c);
+    const rest = all.filter(it => !c.includes(it));
+    const out = c.concat(pick(rest));
+    out.rule = notes.join('、'); out.same = c.length;
+    return out;
+  }
+  function findTubeAll(items, sp) {
+    return pick(items.filter(it => /\b(TUBE|PIPE)\b/.test(it._n) && !/VALVE|FLANGE|軟管|CAP|彎|BEND/.test(it._n) &&
+      String(it.unit).toUpperCase() === 'M' && matMatch(it, sp.mat) && finMatch(it, sp.fin) && hasSize(it, sp.size)));
+  }
+  function findPart(items, sp, word, opt) {
+    opt = opt || {};
+    const w = new RegExp('\\b' + word + '\\b');
+    return pick(items.filter(it => w.test(it._n) &&
+      !(opt.exclude || /REDUCING|TEE|BULKHEAD|CROSS|PANEL|FILTER/).test(it._n) &&
+      (opt.noMat ? / SUS3/.test(it._n) : matMatch(it, sp.mat)) &&
+      (opt.anyFin ? true : finMatch(it, sp.fin)) && hasSize(it, sp.size)));
+  }
+
+  // ---------- 讀計算表 ----------
+  function parseSpec(desc, h, i, j) {
+    desc = String(desc || '');
+    const size = normSize(h) || normSize(desc);
+    let mat = String(i || '').toUpperCase();
+    if (!mat || mat === '0') { const m = desc.match(/SUS3\d\dL?/i); mat = m ? m[0].toUpperCase() : ''; }
+    if (mat === 'SUS316') mat = 'SUS316L';
+    let fin = String(j || '').toUpperCase();
+    if (!/^(BA|EP|AP)$/.test(fin)) { const m = desc.match(/\b(BA|EP|AP)\b/); fin = m ? m[1] : ''; }
+    const reducer = /×|\*/.test(desc.split('-xxx-')[0]);
+    return { size, mat, fin, reducer, desc };
+  }
+
+  function colLetter(n) { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = (n - 1 - m) / 26 | 0; } return s; }
+
+  function readCalc(XLSX, data) {
+    const wb = XLSX.read(data, { type: 'array', cellFormula: true });
+    if (!wb.Sheets[CALC_SHEET]) throw new Error('報價單裡找不到「計算表」分頁');
+    const ws = wb.Sheets[CALC_SHEET];
+    const get = (r, c) => { const row = ws['!data'] ? ws['!data'][r - 1] : null; const cell = row ? row[c] : ws[colLetter(c) + r]; return cell || null; };
+    const val = (r, c) => { const x = get(r, c); return x ? (x.v != null ? x.v : null) : null; };
+    const filled = (r, c) => { const x = get(r, c); return !!(x && (x.f || (x.v != null && x.v !== ''))); };
+    const range = XLSX.utils.decode_range(ws['!ref']);
+    const rows = [];
+    for (let r = FIRST_ROW; r <= range.e.r + 1; r++) {
+      const pou = val(r, 0); if (!pou) continue;
+      rows.push({
+        r, pou: String(pou), type: String(pou).split(' ')[0], cat: val(r, 2), item: String(val(r, 3) || ''),
+        desc: val(r, 4), spec: parseSpec(val(r, 4), val(r, 7), val(r, 8), val(r, 9)), len: val(r, 10), qty: val(r, 11),
+        has: { X: filled(r, 23), Y: filled(r, 24), Z: filled(r, 25), AA: filled(r, 26) }
+      });
+    }
+    const settingsFree = [9, 10, 11, 12, 13].every(r => !filled(r, 23) && !filled(r, 25));
+    return { rows, aa16: val(16, 26), settingsFree, sheetNames: wb.SheetNames };
+  }
+
+  // ---------- 下包報價（選填） ----------
+  function readVendor(XLSX, data) {
+    const wb = XLSX.read(data, { type: 'array' });
+    const map = {};
+    for (const name of wb.SheetNames) {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: null });
+      for (let r = 0; r < rows.length; r++) {
+        const x = rows[r]; if (!x || !x[0] || !x[3]) continue;
+        const price = +x[13]; if (!isFinite(price) || price <= 0) continue;
+        const key = String(x[0]).trim() + '|' + String(x[3]).trim();
+        if (!map[key]) map[key] = { price, where: name + ' 第' + (r + 1) + '列' };
+      }
+    }
+    return map;
+  }
+
+  // ---------- 決定每一格要填什麼 ----------
+  const LABOR = /^(Labor for welding|Labor for welding and\/or connecting|Labor for testing|Labor for construction|Management Fee|Travel\/Accommodation)$/;
+
+  function plan(calc, items, vendor) {
+    const writes = [];   // {cell, kind:'n'|'f'|'s', v, mark:'red'|'yellow'}
+    const log = [];      // 出處
+    const C = { filled: 0, multi: 0, notfound: 0, skipped: 0 };
+    const RATE = '$Z$10', SHIP = '$Z$11', MULT = '$AA$16', SUP = '$Z$12', DES = '$Z$13';
+    const src = (it) => it ? { 料件編號: it.code, 品名規格: it.name, 單價表規格: it.spec, 廠商: it.vendor, 採購單號: it.po, 採購日期: fmtDate(it.date), 幣別: it.cur, 單價: it.price, 單位: it.unit, 單價表列: it.row } : {};
+    const others = (c) => c.slice(1, 6).map(it => `${it.price}（${it.vendor} ${fmtDate(it.date)} 第${it.row}列）`).join('；');
+
+    for (const row of calc.rows) {
+      const r = row.r, sp = row.spec, base = { 計算表列: r, POU: row.pou, 項目: row.item, 計算表規格: row.desc };
+      const free = k => !row.has[k];
+      const skip = (why) => { C.skipped++; log.push(Object.assign({}, base, { 結果: '略過', 說明: why })); };
+
+      if (row.item === 'Pipe') {
+        if (row.has.X) { skip('台灣價格欄已有值，未覆蓋'); continue; }
+        if (row.type === 'STICK') { mark('STICK 是閥件組，規則未定，請人工填'); continue; }
+        if (sp.reducer) { mark('雙套管／異徑管，請人工判斷'); continue; }
+        if (!sp.size || !sp.mat) { mark(); continue; }
+        const c = findTube(items, sp);
+        if (!c.length) { mark(); continue; }
+        writes.push({ cell: 'X' + r, kind: 'n', v: c[0].price, mark: c.same > 1 ? 'yellow' : null });
+        if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `X${r}*${RATE}*${SHIP}` });
+        if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
+        C.filled++; if (c.same > 1) C.multi++;
+        log.push(Object.assign({}, base, { 結果: c.same > 1 ? '多筆，已取最新' : '填入', 說明: '每米台灣價' + (c.rule ? '（選 ' + c.rule + '）' : ''), 其他候選: others(c) }, src(c[0])));
+      } else if (row.item === 'Fittings') {
+        if (row.has.X) { skip('台灣價格欄已有值，未覆蓋'); continue; }
+        if (!sp.size || !/^(BA|AP|EP)$/.test(sp.fin) || sp.reducer) { mark(sp.reducer ? '異徑管，請人工判斷' : '非 BA/AP/EP，規則未定'); continue; }
+        const parts = [];
+        if (sp.fin === 'EP') {
+          parts.push(['Gland', findPart(items, sp, 'GLAND(-[SL])?'), 3]);
+          parts.push(['Nut', findPart(items, sp, 'NUT', { anyFin: true }), 3]);
+          parts.push(['Gasket', findPart(items, sp, 'GASKET', { anyFin: true, noMat: true }), 3]);
+        } else {
+          parts.push(['Union', findPart(items, sp, 'UNION', { anyFin: true }), 4]);
+        }
+        const iv = inchValue(sp.size);
+        if (iv != null && iv >= 0.75) parts.push(['90° Elbow', findPart(items, sp, 'ELBOW', { exclude: /45度|REDUCING|TEE|SWG|PT/ }), 6]);
+        const miss = parts.filter(p => !p[1].length).map(p => p[0]);
+        if (miss.length) { mark('找不到：' + miss.join('、'), parts); continue; }
+        const f = parts.map(p => `${p[1][0].price}*${p[2]}`).join('+');
+        writes.push({ cell: 'X' + r, kind: 'f', v: f, mark: parts.some(p => p[1].length > 1) ? 'yellow' : null });
+        if (free('Y')) writes.push({ cell: 'Y' + r, kind: 'n', v: 1 });
+        if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `X${r}*Y${r}*${RATE}*${SHIP}` });
+        if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
+        C.filled++; if (parts.some(p => p[1].length > 1)) C.multi++;
+        for (const p of parts) log.push(Object.assign({}, base, { 結果: p[1].length > 1 ? '多筆，已取最新' : '填入', 說明: `${p[0]} × ${p[2]}`, 其他候選: others(p[1]) }, src(p[1][0])));
+      } else if (row.item === 'Support & piping clamp') {
+        if (row.has.AA) { skip('報價欄已有值，未覆蓋'); continue; }
+        const len = parseFloat(String(row.len || '').replace(/M$/i, ''));
+        if (!isFinite(len) || len <= 0) { mark('長度不明，Support 請人工填'); continue; }
+        writes.push({ cell: 'AA' + r, kind: 'f', v: len === 24 ? SUP : `ROUND(${SUP}/24*${len},0)` });
+        C.filled++; log.push(Object.assign({}, base, { 結果: '填入', 說明: `Support = 24m 點的固定值（Z12）× ${len}/24 m` }));
+      } else if (row.item === 'Design/Isometrics') {
+        if (row.has.Z) { skip('日本成本欄已有值，未覆蓋'); continue; }
+        const a = sizeToA(sp.size) || 25, k = Math.max(1, Math.round(a / 25 * 100) / 100);
+        writes.push({ cell: 'Z' + r, kind: 'f', v: k === 1 ? DES : `${DES}*${k}` });
+        if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
+        C.filled++; log.push(Object.assign({}, base, { 結果: '填入', 說明: `設計成本 = 25A 基準 × ${k}（${sp.size || '尺寸不明，以 25A 計'} ≈ ${a}A）` }));
+      } else if (LABOR.test(row.item)) {
+        const v = vendor && vendor[row.pou + '|' + row.item];
+        if (!v) continue; // 沒提供下包報價就空著
+        if (row.has.Z) { skip('日本成本欄已有值，未覆蓋'); continue; }
+        writes.push({ cell: 'Z' + r, kind: 'n', v: v.price });
+        if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
+        C.filled++; log.push(Object.assign({}, base, { 結果: '填入', 說明: '下包報價', 單價: v.price, 下包檔位置: v.where }));
+      }
+
+      function res(c, what) {
+        C.filled++; if (c.length > 1) C.multi++;
+        log.push(Object.assign({}, base, { 結果: c.length > 1 ? '多筆，已取最新' : '填入', 說明: what, 其他候選: others(c) }, src(c[0])));
+      }
+      function mark(why, parts) {
+        C.notfound++;
+        writes.push({ cell: 'X' + r, kind: null, mark: 'red' });
+        const hint = parts ? parts.filter(p => p[1].length).map(p => `${p[0]}=${p[1][0].price}`).join('、') : '';
+        log.push(Object.assign({}, base, { 結果: '找不到', 說明: (why || `單價表找不到 ${sp.mat || '?'} ${sp.fin} ${sp.size || '?'} 的 Tube/Pipe`) + (hint ? '（已找到：' + hint + '）' : '') }));
+      }
+    }
+    return { writes, log, count: C };
+  }
+
+  // ---------- 寫回 xlsx（只改計算表的格子，其他全部原樣保留） ----------
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function colNum(L) { let n = 0; for (const ch of L) n = n * 26 + ch.charCodeAt(0) - 64; return n; }
+  function splitRef(ref) { const m = ref.match(/^([A-Z]+)(\d+)$/); return [m[1], +m[2]]; }
+
+  async function writeBack(JSZip, data, writes, settings) {
+    const zip = await JSZip.loadAsync(data);
+    const wbXml = await zip.file('xl/workbook.xml').async('string');
+    const relXml = await zip.file('xl/_rels/workbook.xml.rels').async('string');
+    const sm = wbXml.match(new RegExp('<sheet [^>]*name="' + CALC_SHEET + '"[^>]*/>'));
+    const rid = sm[0].match(/r:id="([^"]+)"/)[1];
+    const target = relXml.match(new RegExp('<Relationship [^>]*Id="' + rid + '"[^>]*/>'))[0].match(/Target="([^"]+)"/)[1];
+    const sheetPath = 'xl/' + target.replace(/^\/?xl\//, '').replace(/^\//, '');
+    let xml = await zip.file(sheetPath).async('string');
+
+    // 樣式：在 styles.xml 加紅、黃底色
+    let sty = await zip.file('xl/styles.xml').async('string');
+    const fillsM = sty.match(/<fills count="(\d+)">([\s\S]*?)<\/fills>/);
+    const nFill = +fillsM[1];
+    const addFill = rgb => `<fill><patternFill patternType="solid"><fgColor rgb="${rgb}"/><bgColor indexed="64"/></patternFill></fill>`;
+    sty = sty.replace(fillsM[0], `<fills count="${nFill + 2}">${fillsM[2]}${addFill('FFFF9999')}${addFill('FFFFEB84')}</fills>`);
+    const xfsM = sty.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
+    const xfList = xfsM[2].match(/<xf [^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g);
+    let nXf = +xfsM[1]; const extraXf = []; const xfCache = {};
+    function markedStyle(s, color) {
+      const key = s + color; if (xfCache[key] != null) return xfCache[key];
+      let xf = xfList[s] || xfList[0];
+      const fid = color === 'red' ? nFill : nFill + 1;
+      xf = xf.replace(/fillId="\d+"/, `fillId="${fid}"`);
+      if (!/fillId=/.test(xf)) xf = xf.replace('<xf ', `<xf fillId="${fid}" `);
+      if (/applyFill=/.test(xf)) xf = xf.replace(/applyFill="\d"/, 'applyFill="1"'); else xf = xf.replace('<xf ', '<xf applyFill="1" ');
+      extraXf.push(xf); xfCache[key] = nXf; return nXf++;
+    }
+
+    const byRow = {};
+    const all = writes.slice();
+    if (settings) for (const w of settings) all.push(w);
+    for (const w of all) { const [c, r] = splitRef(w.cell); (byRow[r] = byRow[r] || []).push(Object.assign({ col: c }, w)); }
+
+    const sd0 = xml.indexOf('<sheetData'), sd1 = xml.indexOf('</sheetData>');
+    let head = xml.slice(0, sd0), body = xml.slice(sd0, sd1), tail = xml.slice(sd1);
+    if (/<sheetData\/>/.test(body)) { body = '<sheetData>'; tail = '</sheetData>' + tail.replace('</sheetData>', ''); }
+    const rowRe = /<row [^>]*?r="(\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g;
+    const rowsOut = []; let m; const seen = new Set(); let last = 0;
+    const open = body.match(/^<sheetData[^>]*>/)[0];
+    while ((m = rowRe.exec(body))) {
+      const r = +m[1]; seen.add(r);
+      rowsOut.push([r, byRow[r] ? patchRow(m[0], r, byRow[r]) : m[0]]);
+    }
+    for (const r of Object.keys(byRow).map(Number)) if (!seen.has(r)) rowsOut.push([r, patchRow(`<row r="${r}"></row>`, r, byRow[r])]);
+    rowsOut.sort((a, b) => a[0] - b[0]);
+    xml = head + open + rowsOut.map(x => x[1]).join('') + tail;
+
+    function patchRow(rowXml, r, ws) {
+      let openTag = rowXml.match(/^<row [^>]*?(\/?)>/);
+      let inner = openTag[1] === '/' ? '' : rowXml.slice(openTag[0].length, rowXml.length - 6);
+      let ot = openTag[0].replace(/\/>$/, '>').replace(/ spans="[^"]*"/, '');
+      const cells = inner.match(/<c [^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) || [];
+      const map = new Map(cells.map(c => [c.match(/ r="([A-Z]+)\d+"/)[1], c]));
+      for (const w of ws) {
+        const old = map.get(w.col);
+        let s = old && (old.match(/ s="(\d+)"/) || [])[1]; s = s ? +s : 0;
+        if (w.mark) s = markedStyle(s, w.mark);
+        const sAttr = s ? ` s="${s}"` : '';
+        let c;
+        if (w.kind === 'n') c = `<c r="${w.cell}"${sAttr}><v>${w.v}</v></c>`;
+        else if (w.kind === 'f') c = `<c r="${w.cell}"${sAttr}><f>${esc(w.v)}</f></c>`;
+        else if (w.kind === 's') c = `<c r="${w.cell}"${sAttr} t="inlineStr"><is><t>${esc(w.v)}</t></is></c>`;
+        else c = old ? old.replace(/ s="\d+"/, '').replace('<c ', `<c${sAttr} `.replace('<c s', '<c s')) : `<c r="${w.cell}"${sAttr}/>`;
+        if (!w.kind && old) c = old.replace(/ s="\d+"/, '').replace(/^<c /, `<c${sAttr} `);
+        map.set(w.col, c);
+      }
+      const sorted = [...map.entries()].sort((a, b) => colNum(a[0]) - colNum(b[0])).map(e => e[1]).join('');
+      return ot + sorted + '</row>';
+    }
+
+    if (extraXf.length) sty = sty.replace(xfsM[0], `<cellXfs count="${nXf}">${xfsM[2]}${extraXf.join('')}</cellXfs>`);
+    zip.file('xl/styles.xml', sty);
+    zip.file(sheetPath, xml);
+    // 打開時讓 Excel 全部重算
+    let wb2 = wbXml.replace(/<calcPr([^>]*)\/>/, (a, b) => '<calcPr' + b.replace(/ fullCalcOnLoad="\d"/, '') + ' fullCalcOnLoad="1"/>');
+    zip.file('xl/workbook.xml', wb2);
+    return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  }
+
+  function settingsWrites(calc, cfg) {
+    const w = [];
+    if (!calc.settingsFree) return w;
+    w.push({ cell: 'X9', kind: 's', v: '【自動填入設定】改這裡，整張表會跟著變' });
+    const L = [['X10', '匯率（台幣→日圓）', 'Z10', cfg.rate], ['X11', '運費・稅', 'Z11', cfg.ship], ['X12', 'Support 報價（24m 一個點，其他長度按米換算）', 'Z12', cfg.support], ['X13', '設計成本（25A 以下，每點）', 'Z13', cfg.design]];
+    for (const [a, t, b, v] of L) { w.push({ cell: a, kind: 's', v: t }); w.push({ cell: b, kind: 'n', v }); }
+    if (calc.aa16 == null || calc.aa16 === '') w.push({ cell: 'AA16', kind: 'n', v: cfg.mult });
+    w.push({ cell: 'Z16', kind: 's', v: '報價倍率 →' });
+    return w;
+  }
+
+  function sourceBook(XLSX, log) {
+    const wb = XLSX.utils.book_new();
+    const todo = log.filter(l => l.結果 === '找不到' || l.結果.startsWith('多筆'));
+    const add = (rows, name) => {
+      const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 說明: '沒有資料' }]);
+      ws['!cols'] = [8, 12, 22, 30, 14, 40, 50, 20, 40, 24, 8, 16, 11, 6, 9, 6, 9].map(w => ({ wch: w }));
+      ws['!autofilter'] = { ref: ws['!ref'] };
+      XLSX.utils.book_append_sheet(wb, ws, name);
+    };
+    add(todo, '待確認');
+    add(log, '全部出處');
+    return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  }
+
+  root.QuoteEngine = { DEFAULTS, sourceBook, loadPriceTable, readCalc, readVendor, plan, writeBack, settingsWrites, fmtDate };
+  if (typeof module !== 'undefined') module.exports = root.QuoteEngine;
+})(typeof window !== 'undefined' ? window : globalThis);
