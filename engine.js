@@ -90,6 +90,7 @@
   }
   function matMatch(it, mat) {
     const n = it._n;
+    if (mat === 'SUS*') return / SUS3/.test(n);
     if (mat === 'SUS316L') return / SUS316L? /.test(n);
     if (mat === 'SUS304L') return / SUS304L? /.test(n);
     return n.includes(' ' + mat.toUpperCase());
@@ -216,7 +217,7 @@
     let note = 'empty';
     for (let r = 16; r <= 30 && note !== 'other'; r++) for (let c = 28; c <= 31; c++) {
       const v = val(r, c); if (v == null || v === '') continue;
-      note = /Fitting|BA AP|^EP$|Union|Gland|Elbow|設計費|25A|50A|100A|Support|【計算規則】|^[①-⑩]|^　　/.test(String(v)) || typeof v === 'number' ? (note === 'empty' ? 'template' : note) : 'other';
+      note = /Fitting|BA AP|^EP$|Union|Gland|Elbow|設計費|25A|50A|100A|Support|【計算規則】|^[①-⑳]|^　　/.test(String(v)) || typeof v === 'number' ? (note === 'empty' ? 'template' : note) : 'other';
       if (note === 'other') break;
     }
     return { rows, aa16: val(16, 26), settingsFree, noteArea: note, system: systemOf(val(5, 7)), sheetNames: wb.SheetNames };
@@ -292,7 +293,12 @@
 
     for (const row of calc.rows) {
       curItem = row.item;
-      const r = row.r, sp = row.spec, base = { 計算表列: r, POU: row.pou, 項目: row.item, 計算表規格: row.desc };
+      const r = row.r, base = { 計算表列: r, POU: row.pou, 項目: row.item, 計算表規格: row.desc };
+      let sp = row.spec;
+      // 非不鏽鋼（SGP、HIVP、PFA、Nylon、PE、Flex…）：Calvin 12/2「一律以 AP 管的價格報價」→ 同尺寸不鏽鋼 AP 管／接頭
+      const nonSus = /^(Pipe|Fittings)$/.test(row.item) && !/SUS3/i.test(String(row.desc || '')) && /SGP|HI ?VP|PFA|NYLON|\bPE\b|FLEX|CRYO|PVC|\bPP\b/i.test(String(row.desc || ''));
+      if (nonSus) sp = Object.assign({}, sp, { mat: 'SUS*', fin: 'AP', nonSus: true });
+      const nsNote = () => { if (nonSus && !row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: `非不鏽鋼 → 比照同尺寸 AP 管價格（${String(row.desc).split('-xxx-').pop()}）` }); };
       const free = k => !row.has[k];
       const skip = (why) => { C.skipped++; log.push(Object.assign({}, base, { 結果: '略過', 說明: why })); };
 
@@ -321,11 +327,11 @@
         if (!sp.size || !sp.mat) { mark(); continue; }
         const c = findTube(items, sp);
         if (!c.length) { mark(); continue; }
-        writes.push({ cell: 'X' + r, kind: 'n', v: c[0].price });
+        writes.push({ cell: 'X' + r, kind: 'n', v: c[0].price }); nsNote();
         if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `X${r}*${RATE}*${SHIP}` });
         if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
         C.filled++; if (c.same > 1) C.multi++;
-        log.push(Object.assign({}, base, { 結果: c.same > 1 ? '多筆，已取一筆' : '填入', 說明: '每米台灣價' + (c.rule ? '（選 ' + c.rule + '）' : ''), 其他候選: others(c) }, src(c[0])));
+        log.push(Object.assign({}, base, { 結果: c.same > 1 ? '多筆，已取一筆' : '填入', 說明: (nonSus ? '非不鏽鋼→比照 AP 管；' : '') + '每米台灣價' + (c.rule ? '（選 ' + c.rule + '）' : ''), 其他候選: others(c) }, src(c[0])));
       } else if (row.item === 'Fittings') {
         if (row.has.X) { skip('台灣價格欄已有值，未覆蓋'); continue; }
         if (!sp.size || !/^(BA|AP|EP)$/.test(sp.fin) || sp.reducer) { mark(sp.reducer ? '異徑管，請人工判斷' : '非 BA/AP/EP，規則未定'); continue; }
@@ -340,9 +346,9 @@
         const iv = inchValue(sp.size);
         if (iv != null && iv >= 0.75) parts.push(['90° Elbow', findPart(items, sp, 'ELBOW', { exclude: /45度|REDUCING|TEE|SWG|PT/ }), ELB]);
         const miss = parts.filter(p => !p[1].length).map(p => p[0]);
-        if (miss.length) { mark(`單價表找不到 ${sp.size} ${sp.mat || ''} ${sp.fin} 的 ${miss.join('、')}`, parts); continue; }
+        if (miss.length) { mark(`單價表找不到 ${sp.size} ${sp.mat === 'SUS*' ? '不鏽鋼' : (sp.mat || '')} ${sp.fin} 的 ${miss.join('、')}`, parts); continue; }
         const f = parts.map(p => `${p[1][0].price}*${p[2]}`).join('+');
-        writes.push({ cell: 'X' + r, kind: 'f', v: f });
+        writes.push({ cell: 'X' + r, kind: 'f', v: f }); nsNote();
         // 台灣的配件數是「每 12m 一組」：Y ＝ 組數 ＝ 長度 ÷ Z15，無條件進位（24M → 2 組，3M → 1 組）
         const flen = parseFloat(String(row.len || '').replace(/M$/i, ''));
         const sets = isFinite(flen) && flen > 0 ? Math.ceil(flen / cfg.unit) : null;
@@ -539,14 +545,15 @@
     '⑤ Support：24m 點 ＝ Z12，其他長度按米換算',
     '⑥ 設計：25A 以下 ＝ Z13；以上按 A 數等比（50A × 2、100A × 4）',
     '⑦ 焊接・測試・管理・交通住宿 ＝ 同工程類型的下包報價（多家取最便宜）',
-    '⑧ STICK 閥件：拆成 Ball／Diaphragm Valve＋PRV＋PI 加總（推測・待確認，黃底）',
-    '⑨ 黃底 ＝ 找不到或推測，請人工確認（原因在 R 欄）',
-    '⑩ 每格的出處、比對的儲存格、對照表、判斷基準 → 另一個「出處」Excel'
+    '⑧ 非不鏽鋼（SGP、HIVP、Nylon…）＝比照同尺寸 AP 管和接頭的價格',
+    '⑨ STICK 閥件：拆成 Ball／Diaphragm Valve＋PRV＋PI 加總（推測・待確認，黃底）',
+    '⑩ 黃底 ＝ 找不到或推測，請人工確認（原因在 R 欄）',
+    '⑪ 每格的出處、比對的儲存格、對照表、判斷基準 → 另一個「出處」Excel'
   ];
 
   // 問題分類：找不到／推測的原因分大類，同一類問一次就好
   const CATS = {
-    A: ['A 非不鏽鋼 BA/AP/EP 材質', '這些不是不鏽鋼 BA/AP/EP 的材質（SGP、HIVP、PFA、Nylon、PE、Flex…），台灣單價表沒有。管和接頭要用什麼單價？Fittings 要怎麼算？'],
+    A: ['A 非不鏽鋼，比照 AP 管仍找不到', '非不鏽鋼已比照同尺寸 AP 管報價，但單價表沒有對應的 AP 管或接頭（例：A 尺寸 AP 的 Union、mm 尺寸的 Nylon 管）。A 尺寸是不是用焊接、不需要 Union？mm 尺寸要用相近英吋，還是另外詢價？'],
     B: ['B 單價表沒有這個尺寸', '下面這些尺寸台灣沒有採購紀錄。要另外詢價，還是用相近尺寸推算？'],
     C: ['C 異徑管／雙套管', '異徑管、雙套管（內管 × 外管）要怎麼算？內外管分開算再相加可以嗎？'],
     D: ['D 配件缺一部分', '管有找到，但部分接頭單價表沒有（例：A 尺寸 BA 的 Union、1/2" EP 的 Gasket）。A 尺寸 BA 是不是用焊接、不需要 Union？缺的接頭用什麼價格？'],
@@ -618,6 +625,7 @@
   const CRITERIA = [
     ['客戶寫法怎麼看', '「1/4\"-xxx-SUS316L BA」＝ 尺寸－xxx－材質 表面處理。尺寸看 H 欄、材質 I 欄、表面處理 J 欄，空白才看 E 欄。', '客戶的表就是這樣寫，xxx 是沒用到的欄位。', '「1/4\"-xxx-SUS316L BA」＝ サイズ－xxx－材質 表面処理。H・I・J 列優先、空欄なら E 列。'],
     ['成本和報價怎麼算', '成本＝台灣單價（未稅）× 匯率 5 × 運費稅 1.25；報價＝成本 × 倍率（AA16）。', '材料從台灣買來日本，要換成日圓再加運費和稅；倍率是我們的利潤。', '原価＝台湾単価（税抜）× 為替 5 × 運賃税 1.25；見積＝原価 × 倍率（AA16）。'],
+    ['非不鏽鋼材質', 'SGP、HIVP、PFA、Nylon、PE、Flex 等，一律比照同尺寸不鏽鋼 AP 管（和 AP 接頭）的價格。', '台灣沒有買這些材質，用 AP 管的價格報價。', 'SGP・HIVP・Nylon 等は同サイズのステンレス AP 管の単価で見積。'],
     ['客戶寫 Pipe，單價表叫 Tube', 'Tube（英吋）和 Pipe（A 尺寸）都算，單位要是 M。', '同樣是管子，台灣的叫法不同。', 'Tube（インチ）も Pipe（A サイズ）も対象、単位 M。'],
     ['SUS316 和 SUS316L', '視為一樣。', 'Hookup 用的都是 316L，客戶有時省略 L。', '同じとみなす。'],
     ['有縫還是無縫', 'BA/EP 一律選「無縫」。', 'Hookup 管都是無縫。', 'BA/EP は全て「無縫（シームレス）」。'],
