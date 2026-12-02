@@ -480,7 +480,7 @@
         C.filled++; log.push(Object.assign({}, base, { 結果: '填入', 說明: `設計成本 = 25A 基準 × ${k}（${sp.size || '尺寸不明，以 25A 計'} ≈ ${a}A）` }));
       } else if (LABOR.test(row.item)) {
         let vs = vendor && vendor[row.pou + '|' + row.item];
-        if (!vs) continue; // 沒提供下包報價就空著
+        if (!vs) { if (OLD && free('Z')) mark('沒有同工程類型的下包報價'); continue; } // 沒有下包：有 3 月報價就參考，沒有就空著
         vs = [].concat(vs).slice().sort((a, b) => a.price - b.price);
         const v = vs[0], many = vs.length > 1;
         if (row.has.Z) { skip('日本成本欄已有值，未覆蓋'); continue; }
@@ -553,7 +553,7 @@
     const cellStyle = (ref) => { if (ref in _cs) return _cs[ref]; const m = xml.match(new RegExp('<c r="' + ref + '" s="(\\d+)"')); return (_cs[ref] = m ? +m[1] : null); };
     const rowStyle = (r) => { const m = xml.match(new RegExp('<row [^>]*?r="' + r + '"[^>]*?>')); const s = m && m[0].match(/ s="(\\d+)"/); return s ? +s[1] : null; };
 
-    // 樣式：X〜AA 的數字一律「同字型、#,##0、不上色、不加框」；找不到的才黃底
+    // 樣式：X〜AA 的數字一律「同字型、#,##0、不上色、不加框」；找不到的才紅底
     let sty = await zip.file('xl/styles.xml').async('string');
     const fillsM = sty.match(/<fills count="(\d+)">([\s\S]*?)<\/fills>/);
     const nFill = +fillsM[1];
@@ -604,7 +604,7 @@
         if (s != null) s = +s;
         else { s = w.like ? cellStyle(w.col + w.like) : null; if (s == null) s = rowStyle(r); if (s == null) s = cellStyle(w.col + 18) || rowStyle(18) || 0; }
         if (w.st) s = ST[w.st];
-        else if (NUMCOLS.has(w.col) && (dataRows.has(r) || w.kind === 'n')) s = w.mark === 'red' ? ST.numR : (w.mark === 'nf' || w.mark === 'guess') ? ST.numY : (w.dec ? ST.dec : ST.num);
+        else if (NUMCOLS.has(w.col) && (dataRows.has(r) || w.kind === 'n')) s = (w.mark === 'red' || w.mark === 'nf' || w.mark === 'guess') ? ST.numR : (w.dec ? ST.dec : ST.num);
         const sAttr = s ? ` s="${s}"` : '';
         let c;
         if (w.kind === 'n') c = `<c r="${w.cell}"${sAttr}><v>${w.v}</v></c>`;
@@ -615,7 +615,7 @@
         if (w.kind === 'del') { map.delete(w.col); continue; }
         map.set(w.col, c);
       }
-      // 資料列的 X〜AA 原本就有的數字也統一格式（找不到的黃底除外）
+      // 資料列的 X〜AA 原本就有的數字也統一格式（找不到的紅底除外）
       if (dataRows.has(r)) for (const [col, c] of map) {
         if (!NUMCOLS.has(col) || ws.some(w => w.col === col)) continue;
         if (!/<v>|<f>|<f /.test(c) || / t="(s|inlineStr|str)"/.test(c)) continue;
@@ -669,26 +669,26 @@
     '⑥ 設計：25A 以下 ＝ Z13；以上按 A 數等比（50A × 2、100A × 4）',
     '⑦ 焊接・測試・管理・交通住宿 ＝ 同工程類型的下包報價（多家取最便宜）',
     '⑧ 非不鏽鋼（SGP、HIVP、Nylon…）＝同尺寸 AP 管；mm 尺寸用 1/4" AP',
-    '⑨ STICK 閥件：拆成 Ball／Diaphragm Valve＋PRV＋PI 加總（推測・待確認，黃底）',
+    '⑨ STICK 閥件：台灣過去報價沒有時，拆成 Ball／Diaphragm Valve＋PRV＋PI 加總（推測，紅底）',
     '⑩ 還是找不到 → 參考 3 月報價：成本 ＝ 単価 ÷ Z7(1.8)，報價 ＝ 成本 × Z8(1.6)',
     '⑪ STICK 閥件先找台灣過去報價（日期新的優先）；全部都沒有 → 紅底「真的沒有」',
-    '⑫ 黃底 ＝ 3 月也沒有或推測，請人工確認（原因在 R 欄）',
+    '⑫ 紅底 ＝ 都找不到或推測，請人工確認（原因在 R 欄）',
     '⑬ 每格的出處、比對的儲存格、對照表、判斷基準 → 另一個「出處」Excel'
   ];
 
   // 問題分類：找不到／推測的原因分大類，同一類問一次就好
-  const CATS = {
-    A: ['A 非不鏽鋼，比照 AP 管仍找不到', '非不鏽鋼已比照同尺寸 AP 管報價，但單價表沒有對應的 AP 管或接頭（例：A 尺寸 AP 的 Union、mm 尺寸的 Nylon 管）。A 尺寸是不是用焊接、不需要 Union？mm 尺寸要用相近英吋，還是另外詢價？'],
-    B: ['B 單價表沒有這個尺寸', '台灣沒有採購紀錄、相近尺寸也沒有、3 月報價也沒有。要另外詢價嗎？'],
-    C: ['C 異徑管／雙套管', '異徑管、雙套管（內管 × 外管）要怎麼算？內外管分開算再相加可以嗎？'],
-    D: ['D 配件缺一部分', '管有找到，但部分接頭單價表沒有（例：A 尺寸 BA 的 Union、1/2" EP 的 Gasket）。A 尺寸 BA 是不是用焊接、不需要 Union？缺的接頭用什麼價格？'],
-    E: ['E STICK 特殊閥件', '這些閥件組（EVANS、Aptech 調壓閥、Penetration、1" 隔膜閥…）單價表沒有對應，要用什麼價格？'],
-    F: ['F STICK 底下的 Pipe', 'STICK（閥件組）底下 1M 的 Pipe 要怎麼算？照閥件的尺寸和等級（HIGH PURITY 用 EP，其他用 BA）算可以嗎？'],
-    G: ['G STICK 閥件推測（待確認）', 'STICK 閥件價格是拆零件推算的：HIGH PURITY → EP＋VCR、其他 → BA＋SWG、壓力錶一律 1/4"。這樣的對應對嗎？'],
+  const CATS = { // 12/2 會議後：已解決的規則不再問，只列「全部來源都找不到」的
+    A: ['A 非不鏽鋼，AP 管也找不到', '已比照 AP 管、相近尺寸、3 月報價都找不到。請台灣詢價。'],
+    B: ['B 尺寸找不到', '單價表、相近尺寸、3 月報價都沒有。請台灣詢價。'],
+    C: ['C 異徑管／雙套管寫法看不懂', '描述格式跟一般不同，無法拆成內管＋外管，請人工判斷。'],
+    D: ['D 接頭找不到', '管有找到，但接頭在單價表、相近尺寸、3 月報價都沒有。請台灣詢價。'],
+    E: ['E STICK 閥件真的沒有', '單價表、3 月報價、台灣過去報價都沒有（EVANS、Aptech、Penetration…）。請台灣詢價。'],
+    F: ['F STICK 底下的 Pipe', '3 月報價也沒有，請台灣確認怎麼算。'],
+    G: ['G STICK 閥件推測', '台灣過去報價缺零件（例：3/4" Check Valve），用單價表拆零件推算。請台灣確認。'],
     H: ['H 其他', '長度或資料不足，無法計算。']
   };
   function catOf(l) {
-    const w = String(l.說明 || ''), s = String(l.計算表規格 || '');
+    const w = String(l.說明 || '').replace(/^真的沒有（[^）]*）：/, ''), s = String(l.計算表規格 || '');
     if (l.結果 === '推測・待確認') return 'G';
     if (l.結果 !== '找不到') return '';
     if (/EVANS|Aptech|Penetration|沒有對應/.test(w) || /^STICK：單價表找不到/.test(w)) return 'E';
@@ -771,9 +771,9 @@
     ['Support', '24M 的點放 Z12（預設 80,000），其他長度按米換算。', 'Support 的成本算法還沒定，先用接近年初舊報價（77,760）的數字。', '24M の点は Z12（80,000）、他はメートル換算。'],
     ['設計費', '25A 以下每點 Z13（196,000），以上按 A 數等比（50A ×2、100A ×4）。', '設計是我們自己做，依 TK 報價回推出 25A 一單位的價格。', '25A 以下は Z13、それ以上は A 数に比例。'],
     ['焊接・測試・管理・交通住宿', '下包報價就是成本，再乘倍率；只用同工程類型的下包檔，同類型好幾家才取最便宜。', '這幾項是下包（ITI、TK）報的人工；Exhaust、Drains 的點名稱也叫 PIPE 1-1，混用會抓錯。', '下請け見積＝原価、同じ工事種別のファイルのみ使用。'],
-    ['STICK 閥件（推測）', '把描述拆成 Ball／Diaphragm Valve、PRV（減壓閥）、PI（壓力錶 1/4"）、Check Valve，各找一筆加總。HIGH PURITY → EP＋VCR，其他 → BA＋SWG。', '客戶只寫閥件組合，沒有零件價；等級對應是推測，所以標黃待確認。', 'Ball／Diaphragm Valve・PRV・PI・Check Valve に分解して合計。HIGH PURITY → EP＋VCR、他 → BA＋SWG（推定）。'],
+    ['STICK 閥件（推測）', '把描述拆成 Ball／Diaphragm Valve、PRV（減壓閥）、PI（壓力錶 1/4"）、Check Valve，各找一筆加總。HIGH PURITY → EP＋VCR，其他 → BA＋SWG。', '客戶只寫閥件組合，沒有零件價；等級對應是推測，所以標紅待確認。', 'Ball／Diaphragm Valve・PRV・PI・Check Valve に分解して合計。HIGH PURITY → EP＋VCR、他 → BA＋SWG（推定）。'],
     ['ST07 是什麼', 'S 欄的 ST07 是 Data Sheet 編號，不是厚度。', '常被誤看成厚度。', 'S 列の ST07 はデータシート番号。'],
-    ['黃底', '找不到或推測的格子才上黃底，原因寫在 R 欄。', '數字一律不上色，只標要人工確認的。', '未検出・推定のみ黄色、理由は R 列。']
+    ['紅底', '找不到或推測的格子才上紅底（原本表格已有黃色，看不出來），原因寫在 R 欄。', '數字一律不上色，只標要人工確認的。', '未検出・推定のみ黄色、理由は R 列。']
   ].map(([q, r, why, ja], k) => ({ 編號: k + 1, 問題: q, 規則: r, 為什麼: why, '規則（日本語）': ja }));
 
   // 出處檔
@@ -788,7 +788,7 @@
       ws['!autofilter'] = { ref: ws['!ref'] };
       XLSX.utils.book_append_sheet(wb, ws, name);
     };
-    add(questions(log), '待確認問題總結', [26, 60, 8, 70, 30]);
+    const qs = questions(log); if (qs.length) add(qs, '待確認問題總結', [26, 60, 8, 70, 30]); // 全部都解決了就不產生這頁
     add(mapping(log), '寫法對照表', [8, 26, 22, 30, 40, 70, 8, 26]);
     add(CRITERIA, '判斷基準', [6, 24, 60, 50, 50]);
     add(log.filter(l => l.結果 !== '略過').sort((a, b) => a.計算表列 - b.計算表列).map(row), '全部出處', [7, 12, 22, 28, 16, 8, 24, 40, 80, 60]);

@@ -57,7 +57,7 @@ details.card[open]>summary::after{content:"▴"}
 .dl a.alt{background:transparent;color:var(--pri2);border:1.5px solid var(--pri2)}
 ul{padding-left:20px;margin:10px 0 0}
 li{margin:4px 0;font-size:14px}
-.ybg{background:var(--y);padding:0 4px;border-radius:4px}
+.ybg{background:#ff7c80;padding:0 4px;border-radius:4px}
 .dock{position:fixed;left:0;right:0;bottom:0;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:10px 16px calc(env(safe-area-inset-bottom) + 10px)}
 .dock .in{max-width:560px;margin:0 auto}
 .go{width:100%;min-height:52px;border:0;border-radius:14px;background:var(--pri);color:#fff;font-size:18px;font-weight:700;cursor:pointer}
@@ -75,7 +75,7 @@ li{margin:4px 0;font-size:14px}
 </head>
 <body><div class="wrap">
 <header><img src="icon.svg" alt=""><div><h1 data-t="title">報價單自動填入</h1></div></header>
-<div class="bar"><span><span data-t="ver">版本</span> <b id="ver">1.2.1</b></span>
+<div class="bar"><span><span data-t="ver">版本</span> <b id="ver">1.2.2</b></span>
   <button class="pill" id="upd" data-t="upd">更新版本</button>
   <button class="pill" id="lang">日本語</button>
   <span id="updmsg"></span></div>
@@ -110,7 +110,7 @@ li{margin:4px 0;font-size:14px}
   <div class="tiles">
     <div class="tile ok"><span class="n" id="n1">0</span><small data-t="t1">已填入</small></div>
     <div class="tile warn"><span class="n" id="n2">0</span><small data-t="t2">多筆取一</small></div>
-    <div class="tile bad"><span class="n" id="n3">0</span><small data-t="t3">找不到・推測（黃底）</small></div>
+    <div class="tile bad"><span class="n" id="n3">0</span><small data-t="t3">找不到・推測（紅底）</small></div>
   </div>
   <div class="subline" id="sub"></div>
   <div class="dl" id="dl"></div>
@@ -120,7 +120,7 @@ li{margin:4px 0;font-size:14px}
   <ul data-t="howl" data-html="1">
     <li>只填「計算表」原本空白的格子，已經有值的不會蓋掉。</li>
     <li>X〜AA 的數字統一字型、千分位、不上色不加框。</li>
-    <li><span class="ybg">黃底</span>＝單價表找不到，或 STICK 閥件是推測的。原因和比對了哪些格子寫在那一列的 R 欄。</li>
+    <li><span class="ybg">紅底</span>＝單價表找不到，或 STICK 閥件是推測的。原因和比對了哪些格子寫在那一列的 R 欄。</li>
     <li>下包報價只用跟報價單同工程類型的檔（Bulk Gas 只用 Bulk Gas 的）。</li>
     <li>N 欄（単価）空白的接到報價（=AA），已有的不動。</li>
     <li>右邊說明欄（AC 欄）會換成整理過的計算規則。</li>
@@ -155,9 +155,9 @@ li{margin:4px 0;font-size:14px}
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-<script src="engine.js"></script>
+<script src="engine.js?v=1.2.2"></script>
 <script>
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
 const JA = {
   ver: 'バージョン', upd: '更新', title: '見積書 自動入力', h1: 'ファイルを入れる',
   fp: '台湾本社 購入単価表（必須）', fpx: '例：2026採購10月份單價表.xlsx',
@@ -169,12 +169,12 @@ const JA = {
   h2: 'パラメータ（初期値・変更可）', rate: '為替（台湾元→円）', ship: '運賃・税', mult: '見積倍率（AA16 に書込）',
   sup: 'Support（24m／点）', des: '設計原価（≦25A／点）', elb: 'エルボ個数（3/4" 以上／組）', unit: '継手1組の長さ（m）', pref: '優先メーカー（空欄＝日付のみ）',
   pnote: '計算表 X7〜Z15 と AA16 に書き込みます。Excel で1セル変えれば表全体が連動します。',
-  h3: '結果', t1: '入力済み', t2: '複数から1件', t3: '未検出・推定（黄色）',
+  h3: '結果', t1: '入力済み', t2: '複数から1件', t3: '未検出・推定（赤色）',
   go: '自動入力', hint: '単価表と見積書を入れてください',
   how: '結果の見方', rules: '入力ルール（12/1 見積勉強会）',
   howl: `<li>「計算表」の空欄だけに入力。値があるセルは上書きしません。</li>
     <li>X〜AA の数字はフォント統一・桁区切り・色や枠なし。</li>
-    <li><span class="ybg">黄色</span>＝単価表に見つからない、または STICK バルブの推定値。理由と照合セルはその行の R 列。</li>
+    <li><span class="ybg">赤色</span>＝単価表に見つからない、または STICK バルブの推定値。理由と照合セルはその行の R 列。</li>
     <li>下請け見積は見積書と同じ工事種別のファイルのみ使用。</li>
     <li>N 列（単価）が空欄なら見積（=AA）につなぎます。既存値は触りません。</li>
     <li>右側の説明欄（AC 列）は整理した計算ルールに置き換えます。</li>
@@ -283,9 +283,9 @@ $('go').addEventListener('click', async () => {
     const multNote = (calc.aa16 != null && calc.aa16 !== '' && +calc.aa16 !== cfg.mult) ? `<div class="warn">${T(`報價倍率：檔案原本 ${calc.aa16} → 已改成 ${cfg.mult}`, `見積倍率：${calc.aa16} → ${cfg.mult} に変更`)}</div>` : `<div>${T('報價倍率', '見積倍率')} ${cfg.mult}</div>`;
     const sysNote = calc.system ? `<div>${T('工程類型', '工事種別')}：<b>${calc.system}</b></div>` : '';
     const vNote = skippedV.length ? `<div class="warn">${T('工程類型不同、沒有用的下包檔：', '工事種別が違うため使わなかった下請けファイル：')}${skippedV.join('、')}</div>` : '';
-    const oNote = c.old ? `<div>${T(`參考 3 月報價 ${c.old} 格（成本÷1.8×1.6，R 欄有寫）`, `3 月見積を参照 ${c.old} セル（R 列に記載）`)}</div>` : (files.o ? '' : `<div>${T('沒放 3 月舊報價，找不到的維持黃底', '3 月見積なし、未検出は黄色のまま')}</div>`);
+    const oNote = c.old ? `<div>${T(`參考 3 月報價 ${c.old} 格（成本÷1.8×1.6，R 欄有寫）`, `3 月見積を参照 ${c.old} セル（R 列に記載）`)}</div>` : (files.o ? '' : `<div>${T('沒放 3 月舊報價，找不到的維持紅底', '3 月見積なし、未検出は赤色のまま')}</div>`);
     const tNote = (c.tw || c.red) ? `<div>${T(`STICK 從台灣過去報價找到 ${c.tw || 0} 格；紅底「真的沒有」${c.red || 0} 格`, `STICK 台湾過去見積から ${c.tw || 0} セル、赤色「なし」${c.red || 0} セル`)}</div>` : '';
-    const gNote = c.guess ? `<div class="warn">${T(`STICK 閥件 ${c.guess} 格是推測（黃底、R 欄寫比對了哪些格子），請找 Ethan／Calvin 確認`, `STICK バルブ ${c.guess} セルは推定（黄色・R 列に照合セル）、要確認`)}</div>` : '';
+    const gNote = c.guess ? `<div class="warn">${T(`STICK 閥件 ${c.guess} 格是推測（紅底、R 欄寫比對了哪些格子），請找 Ethan／Calvin 確認`, `STICK バルブ ${c.guess} セルは推定（黄色・R 列に照合セル）、要確認`)}</div>` : '';
     $('sub').innerHTML = sysNote + `<div>${T('已有值沒覆蓋', '既存値のため未上書き')} ${c.skipped}${vendor ? '' : T('・沒放下包報價，人工費欄空著', '・下請け見積なし、工事費欄は空欄')}</div>` + vNote + oNote + tNote + gNote + multNote;
     $('dl').innerHTML = `<a href="${url1}" download="${base}_自動填入.xlsx">${T('下載填好的報價單', '入力済み見積書をダウンロード')}</a>` +
       `<a class="alt" href="${url2}" download="${base}_出處與待確認.xlsx">${T('下載出處・對照表・判斷基準', '出典・対照表・判断基準をダウンロード')}</a>`;
