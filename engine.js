@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  const DEFAULTS = { rate: 5, ship: 1.25, mult: 1.5, support: 80000, design: 196000, elbow: 6, prefer: '彰京' };
+  const DEFAULTS = { rate: 5, ship: 1.25, mult: 1.5, support: 80000, design: 196000, elbow: 6, unit: 12, prefer: '彰京' };
   let PREFER = DEFAULTS.prefer; // 優先廠商（會議：看彰京，彰京有日本品牌）
   const CALC_SHEET = '計算表';
   const FIRST_ROW = 18;
@@ -212,7 +212,7 @@
       });
     }
     // 參數區空著、或是之前用這個工具寫進去的（可以重跑）
-    const settingsFree = /【參數】|【自動填入設定】/.test(String(val(9, 23) || '')) || [9, 10, 11, 12, 13, 14].every(r => !filled(r, 23) && !filled(r, 25));
+    const settingsFree = /【參數】|【自動填入設定】/.test(String(val(9, 23) || '')) || [9, 10, 11, 12, 13, 14, 15].every(r => !filled(r, 23) && !filled(r, 25));
     let note = 'empty';
     for (let r = 16; r <= 30 && note !== 'other'; r++) for (let c = 28; c <= 31; c++) {
       const v = val(r, c); if (v == null || v === '') continue;
@@ -279,7 +279,7 @@
     const writes = [];   // {cell, kind:'n'|'f'|'s', v, mark:'red'|'yellow'}
     const log = [];      // 出處
     const C = { filled: 0, multi: 0, notfound: 0, skipped: 0, guess: 0 };
-    const RATE = '$Z$10', SHIP = '$Z$11', MULT = '$AA$16', SUP = '$Z$12', DES = '$Z$13', ELB = '$Z$14';
+    const RATE = '$Z$10', SHIP = '$Z$11', MULT = '$AA$16', SUP = '$Z$12', DES = '$Z$13', ELB = '$Z$14', UNIT = '$Z$15';
     const src = (it) => it ? { 料件編號: it.code, 品名規格: it.name, 單價表規格: it.spec, 廠商: it.vendor, 採購單號: it.po, 採購日期: fmtDate(it.date), 幣別: it.cur, 單價: it.price, 單位: it.unit, 單價表列: it.row } : {};
     const others = (c) => c.slice(1, 6).map(it => `${it.price}（${it.vendor} ${fmtDate(it.date)} 第${it.row}列）`).join('；');
 
@@ -343,11 +343,14 @@
         if (miss.length) { mark(`單價表找不到 ${sp.size} ${sp.mat || ''} ${sp.fin} 的 ${miss.join('、')}`, parts); continue; }
         const f = parts.map(p => `${p[1][0].price}*${p[2]}`).join('+');
         writes.push({ cell: 'X' + r, kind: 'f', v: f });
-        if (free('Y')) writes.push({ cell: 'Y' + r, kind: 'n', v: 1 });
+        // 台灣的配件數是「每 12m 一組」：Y ＝ 組數 ＝ 長度 ÷ Z15，無條件進位（24M → 2 組，3M → 1 組）
+        const flen = parseFloat(String(row.len || '').replace(/M$/i, ''));
+        const sets = isFinite(flen) && flen > 0 ? Math.ceil(flen / cfg.unit) : null;
+        if (free('Y')) writes.push(sets ? { cell: 'Y' + r, kind: 'f', v: `ROUNDUP(${flen}/${UNIT},0)` } : { cell: 'Y' + r, kind: 'n', v: 1 });
         if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `X${r}*Y${r}*${RATE}*${SHIP}` });
         if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
         C.filled++; if (parts.some(p => p[1].length > 1)) C.multi++;
-        for (const p of parts) log.push(Object.assign({}, base, { 結果: p[1].length > 1 ? '多筆，已取一筆' : '填入', 說明: `${p[0]} × ${p[2] === ELB ? cfg.elbow + '（Z14 彎頭顆數）' : p[2]}`, 其他候選: others(p[1]) }, src(p[1][0])));
+        for (const p of parts) log.push(Object.assign({}, base, { 結果: p[1].length > 1 ? '多筆，已取一筆' : '填入', 說明: `${p[0]} × ${p[2] === ELB ? cfg.elbow + '（Z14 彎頭顆數）' : p[2]}／組 × ${sets ? sets + ' 組（' + flen + 'm ÷ ' + cfg.unit + 'm 進位）' : '1 組（長度不明）'}`, 其他候選: others(p[1]) }, src(p[1][0])));
       } else if (row.item === 'Support & piping clamp') {
         if (row.has.AA) { skip('報價欄已有值，未覆蓋'); continue; }
         const len = parseFloat(String(row.len || '').replace(/M$/i, ''));
@@ -513,7 +516,7 @@
     const w = [];
     if (calc.settingsFree) {
       w.push({ cell: 'X9', kind: 's', v: '【參數】改這裡，整張表跟著變', st: 'title' });
-      const L = [['X10', '匯率（台幣→日圓）', 'Z10', cfg.rate, 'dec'], ['X11', '運費・稅', 'Z11', cfg.ship, 'dec'], ['X12', 'Support（24m／點）', 'Z12', cfg.support, 'num'], ['X13', '設計成本（≦25A／點）', 'Z13', cfg.design, 'num'], ['X14', '彎頭顆數（3/4"以上／點）', 'Z14', cfg.elbow, 'num']];
+      const L = [['X10', '匯率（台幣→日圓）', 'Z10', cfg.rate, 'dec'], ['X11', '運費・稅', 'Z11', cfg.ship, 'dec'], ['X12', 'Support（24m／點）', 'Z12', cfg.support, 'num'], ['X13', '設計成本（≦25A／點）', 'Z13', cfg.design, 'num'], ['X14', '彎頭顆數（3/4"以上／組）', 'Z14', cfg.elbow, 'num'], ['X15', '配件每組長度（m）', 'Z15', cfg.unit, 'num']];
       for (const [a, t, b, v, f] of L) { w.push({ cell: a, kind: 's', v: t, st: 'text' }); w.push({ cell: b, kind: 'n', v, st: f }); }
       w.push({ cell: 'Z16', kind: 's', v: '報價倍率', st: 'text' });
     }
@@ -531,8 +534,8 @@
     '② 報價 ＝ 日本成本 × 報價倍率(AA16)；N 単価 ＝ 報價',
     '③ Pipe：同尺寸・材質・BA/EP/AP，Hookup 一律無縫',
     '　　厚度取台灣最常買的；彰京優先，再取最新採購日',
-    '④ Fittings：BA/AP ＝ Union × 4；EP ＝ (Gland＋Nut＋Gasket) × 3',
-    '　　3/4" 以上再加 90° Elbow × 彎頭顆數(Z14)',
+    '④ Fittings 每組：BA/AP ＝ Union × 4；EP ＝ (Gland＋Nut＋Gasket) × 3',
+    '　　3/4" 以上再加 90° Elbow × 彎頭顆數(Z14)；數量 Y ＝ 長度 ÷ Z15(12m) 進位',
     '⑤ Support：24m 點 ＝ Z12，其他長度按米換算',
     '⑥ 設計：25A 以下 ＝ Z13；以上按 A 數等比（50A × 2、100A × 4）',
     '⑦ 焊接・測試・管理・交通住宿 ＝ 同工程類型的下包報價（多家取最便宜）',
@@ -620,9 +623,10 @@
     ['有縫還是無縫', 'BA/EP 一律選「無縫」。', 'Hookup 管都是無縫。', 'BA/EP は全て「無縫（シームレス）」。'],
     ['厚度（1.0T、1.24T、5S）', '客戶沒寫厚度，選台灣最常買的那種厚度。', '台灣實際最常用的就是標準規格；1/4" 只有 1.0T 一種。', '客先は肉厚を書かないので、台湾で最も多く購入している肉厚。'],
     ['同一品名有好幾筆', '先找彰京，彰京裡取最新日期；彰京沒有才取其他廠商最新的。', '彰京有日本品牌的貨；日期越新價格越準。', '彰京を優先し、その中で最新日付。彰京がなければ他社の最新。'],
-    ['BA/AP 的接頭', '每點 Union × 4。', 'BA/AP 管用 Union（卡套式）接，一個 24M 點大約要 4 個。', '1点あたり Union × 4。'],
-    ['EP 的接頭', '每點 (Gland＋Nut＋Gasket) × 3 組。', 'EP 是高潔淨管，只能用 VCR（金屬墊片）接，一組要這 3 個零件。', '1点あたり (Gland＋Nut＋Gasket) × 3 組。'],
-    ['彎頭', '3/4" 以上每點加 90° Elbow × 彎頭顆數（Z14，預設 6）。', '3/4" 以上現場彎不了要用彎頭；客戶建議 4〜6 顆，先抓 6。1/4"〜1/2" 現場可以彎，不用算。', '3/4" 以上は 90° Elbow × 個数（Z14、初期値 6）。'],
+    ['配件組數', '配件數以 12m 為一組（Z15），組數 ＝ 長度 ÷ 12 無條件進位：24M ＝ 2 組，3M ＝ 1 組。', '台灣的配件數量是用 12m 抓的，24M 的點要 ×2。', '継手数は 12m で1組（Z15）。組数 ＝ 長さ ÷ 12 切上げ（24M ＝ 2組、3M ＝ 1組）。'],
+    ['BA/AP 的接頭', '每組 Union × 4。', 'BA/AP 管用 Union（卡套式）接，12m 大約要 4 個。', '1組あたり Union × 4。'],
+    ['EP 的接頭', '每組 (Gland＋Nut＋Gasket) × 3 組。', 'EP 是高潔淨管，只能用 VCR（金屬墊片）接，一組要這 3 個零件。', '1点あたり (Gland＋Nut＋Gasket) × 3 組。'],
+    ['彎頭', '3/4" 以上每組加 90° Elbow × 彎頭顆數（Z14，預設 6）。', '3/4" 以上現場彎不了要用彎頭；客戶建議 4〜6 顆，先抓 6。1/4"〜1/2" 現場可以彎，不用算。', '3/4" 以上は 90° Elbow × 個数（Z14、初期値 6）。'],
     ['接頭品名沒寫 BA/EP', 'Union、Nut、Gasket 只比尺寸和材質；Gland、Elbow 要比 BA/EP。', '台灣的 Union 等品名常常不寫表面處理。', 'Union・Nut・Gasket はサイズと材質のみ照合。'],
     ['尺寸對錯', '1/4" 不會對到 1-1/4"；有「*」「×」的是異徑件，不用。', '避免抓到別的尺寸或轉接頭。', '1/4" と 1-1/4" は区別、「*」「×」入りは使わない。'],
     ['Support', '24M 的點放 Z12（預設 80,000），其他長度按米換算。', 'Support 的成本算法還沒定，先用接近年初舊報價（77,760）的數字。', '24M の点は Z12（80,000）、他はメートル換算。'],

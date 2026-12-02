@@ -75,7 +75,7 @@ li{margin:4px 0;font-size:14px}
 </head>
 <body><div class="wrap">
 <header><img src="icon.svg" alt=""><div><h1 data-t="title">報價單自動填入</h1></div></header>
-<div class="bar"><span><span data-t="ver">版本</span> <b id="ver">1.1.0</b></span>
+<div class="bar"><span><span data-t="ver">版本</span> <b id="ver">1.1.1</b></span>
   <button class="pill" id="upd" data-t="upd">更新版本</button>
   <button class="pill" id="lang">日本語</button>
   <span id="updmsg"></span></div>
@@ -96,10 +96,11 @@ li{margin:4px 0;font-size:14px}
     <div data-t="mult">報價倍率（寫進 AA16）</div><input id="p_mult" type="number" inputmode="decimal" step="0.01" value="1.5">
     <div data-t="sup">Support（24m／點）</div><input id="p_support" type="number" inputmode="numeric" step="1000" value="80000">
     <div data-t="des">設計成本（≦25A／點）</div><input id="p_design" type="number" inputmode="numeric" step="1000" value="196000">
-    <div data-t="elb">彎頭顆數（3/4" 以上／點）</div><input id="p_elbow" type="number" inputmode="numeric" step="1" value="6">
+    <div data-t="elb">彎頭顆數（3/4" 以上／組）</div><input id="p_elbow" type="number" inputmode="numeric" step="1" value="6">
+    <div data-t="unit">配件每組長度（m）</div><input id="p_unit" type="number" inputmode="numeric" step="1" value="12">
     <div data-t="pref">優先廠商（空白＝只看日期）</div><input id="p_prefer" type="text" value="彰京" style="text-align:left">
   </div>
-  <div class="note" data-t="pnote">會寫進計算表 X9〜Z14 和 AA16，之後在 Excel 改一格，整張表跟著變。</div>
+  <div class="note" data-t="pnote">會寫進計算表 X9〜Z15 和 AA16，之後在 Excel 改一格，整張表跟著變。</div>
 </details>
 
 <section class="card" id="out" hidden>
@@ -154,7 +155,7 @@ li{margin:4px 0;font-size:14px}
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="engine.js"></script>
 <script>
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const JA = {
   ver: 'バージョン', upd: '更新', title: '見積書 自動入力', h1: 'ファイルを入れる',
   fp: '台湾本社 購入単価表（必須）', fpx: '例：2026採購10月份單價表.xlsx',
@@ -162,8 +163,8 @@ const JA = {
   fv: '下請け見積（任意・複数可）', fvx: '見積書と同じ工事種別のファイルだけ使用（ファイル名／H5）。同種別で複数社なら最安',
   local: 'ファイルはこの端末のブラウザ内だけで処理し、アップロードしません。',
   h2: 'パラメータ（初期値・変更可）', rate: '為替（台湾元→円）', ship: '運賃・税', mult: '見積倍率（AA16 に書込）',
-  sup: 'Support（24m／点）', des: '設計原価（≦25A／点）', elb: 'エルボ個数（3/4" 以上／点）', pref: '優先メーカー（空欄＝日付のみ）',
-  pnote: '計算表 X9〜Z14 と AA16 に書き込みます。Excel で1セル変えれば表全体が連動します。',
+  sup: 'Support（24m／点）', des: '設計原価（≦25A／点）', elb: 'エルボ個数（3/4" 以上／組）', unit: '継手1組の長さ（m）', pref: '優先メーカー（空欄＝日付のみ）',
+  pnote: '計算表 X9〜Z15 と AA16 に書き込みます。Excel で1セル変えれば表全体が連動します。',
   h3: '結果', t1: '入力済み', t2: '複数から1件', t3: '未検出・推定（黄色）',
   go: '自動入力', hint: '単価表と見積書を入れてください',
   how: '結果の見方', rules: '入力ルール（12/1 見積勉強会）',
@@ -205,8 +206,8 @@ function applyLang() {
 }
 function psum() {
   const v = k => $('p_' + k).value;
-  $('psum').textContent = T(`匯率 ${v('rate')}・運費稅 ${v('ship')}・倍率 ${v('mult')}・Support ${(+v('support')).toLocaleString()}・設計 ${(+v('design')).toLocaleString()}・彎頭 ${v('elbow')}・優先 ${v('prefer') || '無'}`,
-    `為替 ${v('rate')}・運賃税 ${v('ship')}・倍率 ${v('mult')}・Support ${(+v('support')).toLocaleString()}・設計 ${(+v('design')).toLocaleString()}・エルボ ${v('elbow')}・優先 ${v('prefer') || 'なし'}`);
+  $('psum').textContent = T(`匯率 ${v('rate')}・運費稅 ${v('ship')}・倍率 ${v('mult')}・Support ${(+v('support')).toLocaleString()}・設計 ${(+v('design')).toLocaleString()}・彎頭 ${v('elbow')}・每組 ${v('unit')}m・優先 ${v('prefer') || '無'}`,
+    `為替 ${v('rate')}・運賃税 ${v('ship')}・倍率 ${v('mult')}・Support ${(+v('support')).toLocaleString()}・設計 ${(+v('design')).toLocaleString()}・エルボ ${v('elbow')}・1組 ${v('unit')}m・優先 ${v('prefer') || 'なし'}`);
 }
 document.querySelectorAll('.grid input').forEach(i => i.addEventListener('input', psum));
 const files = {};
@@ -239,7 +240,7 @@ $('go').addEventListener('click', async () => {
   const E = window.QuoteEngine; $('go').disabled = true; $('out').hidden = true;
   const msg = t => { $('msg').className = 'msg'; $('msg').dataset.busy = '1'; $('msg').textContent = t; };
   try {
-    const cfg = {}; for (const k of ['rate', 'ship', 'mult', 'support', 'design', 'elbow']) cfg[k] = +$('p_' + k).value || E.DEFAULTS[k];
+    const cfg = {}; for (const k of ['rate', 'ship', 'mult', 'support', 'design', 'elbow', 'unit']) cfg[k] = +$('p_' + k).value || E.DEFAULTS[k];
     cfg.prefer = $('p_prefer').value.trim();
     msg(T('讀取台灣單價表…', '台湾単価表を読み込み中…')); await tick();
     let pd = await buf(files.p), qd = await buf(files.q), items, calc;
