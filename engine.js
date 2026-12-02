@@ -221,6 +221,39 @@
     return [];
   }
 
+  // ---------- 台灣過去報價（F16 成本分析及報價單）的「材料單價表」：STICK 閥件先從這裡找，日期新的優先 ----------
+  function readTwQuotes(XLSX, list) {
+    const out = [];
+    for (const { data, name } of list) {
+      const wb = XLSX.read(data, { type: 'array' });
+      const dm = String(name || '').match(/(20\d{2})(\d{2})(\d{2})/); const date = dm ? dm[1] + '/' + dm[2] + '/' + dm[3] : '';
+      for (const sn of wb.SheetNames.filter(n => /材料單價表/.test(n))) {
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: null });
+        const h = rows.findIndex(r => r && r.some(x => /項次|Item/.test(String(x || ''))) && r.some(x => /材料|Material/.test(String(x || '')))); if (h < 0) continue;
+        const hd = rows[h].map(x => String(x || ''));
+        const iN = hd.findIndex(x => /^材料/.test(x)), iU = hd.findIndex(x => /^單位/.test(x)), iP = hd.findIndex(x => /^單價/.test(x)), iC = hd.findIndex(x => /^Cost/i.test(x));
+        for (let i = h + 1; i < rows.length; i++) {
+          const x = rows[i]; if (!x || !x[iN]) continue;
+          const cost = iC >= 0 && +x[iC] > 0 ? +x[iC] : +x[iP]; if (!(cost > 0)) continue;
+          const nm = String(x[iN]).replace(/\s+/g, ' ').trim();
+          out.push({ name: nm, _n: ' ' + nm.toUpperCase() + ' ', price: cost, quote: +x[iP] || null, unit: x[iU] || '', file: name, sheet: sn, row: i + 1, date, useCost: iC >= 0 && +x[iC] > 0 });
+        }
+      }
+    }
+    out.sort((a, b) => (b.date > a.date) - (b.date < a.date));
+    return out;
+  }
+  function findTwPart(tw, kind, size, st) {
+    const sz = it => hasSize(it, size);
+    let c = [];
+    if (kind === 'Ball Valve') c = tw.filter(it => /BALL VALVE/.test(it._n) && sz(it));
+    else if (kind === 'Diaphragm Valve') c = tw.filter(it => /DIAPHRAGM VALVE/.test(it._n) && sz(it));
+    else if (kind === 'Regulator (PRV)') { c = tw.filter(it => /REGULATOR/.test(it._n) && sz(it)); const f = c.filter(it => it._n.includes('(' + st.fin + ')')); if (f.length) c = f; }
+    else if (kind === 'Gauge (PI)') c = tw.filter(it => /\bGAUGE\b/.test(it._n));
+    else if (kind === 'Check Valve') c = tw.filter(it => /CHECK VALVE/.test(it._n) && sz(it));
+    return c;
+  }
+
   // ---------- 讀計算表 ----------
   function parseSpec(desc, h, i, j) {
     desc = String(desc || '');
@@ -351,6 +384,21 @@
         const st = stickParts(row.desc, sp.size);
         const cmp = `比對計算表 E${r}「${row.desc}」、H${r}「${sp.size || ''}」`;
         if (!st || !st.parts.length) { mark('STICK：這種閥件組單價表沒有對應（EVANS／Aptech／Penetration 等），請人工填', null, cmp); continue; }
+        if (cfg.tw && cfg.tw.length) {
+          const tg = st.parts.map(([k, q]) => [k, findTwPart(cfg.tw, k, sp.size, st), q]);
+          if (tg.every(g => g[1].length)) {
+            writes.push({ cell: 'X' + r, kind: 'f', v: tg.map(g => g[2] > 1 ? `${g[1][0].price}*${g[2]}` : `${g[1][0].price}`).join('+') });
+            if (free('Y')) writes.push({ cell: 'Y' + r, kind: 'n', v: 1 });
+            if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `X${r}*Y${r}*${RATE}*${SHIP}` });
+            if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
+            const f0 = tg[0][1][0];
+            if (!row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: `台灣過去報價（${f0.file}「${f0.sheet}」，Cost 欄）：` + tg.map(g => `${g[0]}${g[2] > 1 ? '×' + g[2] : ''}＝第${g[1][0].row}列「${g[1][0].name}」${g[1][0].price}`).join('＋') });
+            C.filled++; C.tw = (C.tw || 0) + 1;
+            for (const g of tg) log.push(Object.assign({}, base, { 結果: '台灣過去報價', 說明: `STICK ${g[0]} × ${g[2]}（台灣過去報價，日期新的優先；用 Cost 欄）`, 比對儲存格: `E${r}、H${r}`,
+              廠商: '台灣過去報價', 品名規格: g[1][0].name, 單價: g[1][0].price, 單位: g[1][0].unit, 採購日期: g[1][0].date, 下包檔位置: `${g[1][0].file}「${g[1][0].sheet}」第 ${g[1][0].row} 列`, 其他候選: g[1].slice(1, 4).map(o => `${o.price}（${o.date} 第${o.row}列）`).join('；') }));
+            continue;
+          }
+        }
         const got = st.parts.map(([k, q]) => [k, findStickPart(items, k, sp.size, st), q]);
         const miss = got.filter(g => !g[1].length).map(g => g[0]);
         if (miss.length) { mark(`STICK：單價表找不到 ${sp.size} ${miss.join('、')}`, got, cmp); continue; }
@@ -458,7 +506,9 @@
           return;
         }
         C.notfound++;
-        writes.push({ cell: 'X' + r, kind: null, mark: 'nf' });
+        const really = row.type === 'STICK' && cfg.tw && cfg.tw.length;
+        if (really) { C.red = (C.red || 0) + 1; why = '真的沒有（單價表、3 月報價、台灣過去報價都找不到）：' + (why || ''); }
+        writes.push({ cell: 'X' + r, kind: null, mark: really ? 'red' : 'nf' });
         const hint = parts ? parts.filter(p => p[1].length).map(p => `${p[0]}=${p[1][0].price}`).join('、') : '';
         const reason = why || `單價表找不到 ${sp.size || '?'} ${sp.mat || '?'} ${sp.fin || ''} 的管材`;
         if (!row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: '【待確認】' + reason + (cmp ? '（' + cmp + '）' : '') });
@@ -507,7 +557,7 @@
     let sty = await zip.file('xl/styles.xml').async('string');
     const fillsM = sty.match(/<fills count="(\d+)">([\s\S]*?)<\/fills>/);
     const nFill = +fillsM[1];
-    sty = sty.replace(fillsM[0], `<fills count="${nFill + 1}">${fillsM[2]}<fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill></fills>`);
+    sty = sty.replace(fillsM[0], `<fills count="${nFill + 2}">${fillsM[2]}<fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFF7C80"/><bgColor indexed="64"/></patternFill></fill></fills>`);
     const xfsM = sty.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
     const xfList = xfsM[2].match(/<xf [^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g);
     const baseXf = xfList[cellStyle('X' + FIRST_ROW) ?? rowStyle(FIRST_ROW) ?? 0] || xfList[0];
@@ -519,7 +569,7 @@
     if (boldId < 0) boldId = fontId;
     let nXf = +xfsM[1]; const extraXf = [];
     const mk = (fmt, font, fill, halign) => { extraXf.push(`<xf numFmtId="${fmt}" fontId="${font}" fillId="${fill}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${halign ? 'horizontal="' + halign + '" ' : ''}vertical="center"/></xf>`); return nXf++; };
-    const ST = { num: mk(3, fontId, 0), numY: mk(3, fontId, nFill), dec: mk(4, fontId, 0), text: mk(0, fontId, 0), title: mk(0, boldId, 0) };
+    const ST = { num: mk(3, fontId, 0), numY: mk(3, fontId, nFill), numR: mk(3, fontId, nFill + 1), dec: mk(4, fontId, 0), text: mk(0, fontId, 0), title: mk(0, boldId, 0) };
     const NUMCOLS = new Set(['X', 'Y', 'Z', 'AA']);
     const dataRows = new Set((opts && opts.dataRows) || []);
 
@@ -554,7 +604,7 @@
         if (s != null) s = +s;
         else { s = w.like ? cellStyle(w.col + w.like) : null; if (s == null) s = rowStyle(r); if (s == null) s = cellStyle(w.col + 18) || rowStyle(18) || 0; }
         if (w.st) s = ST[w.st];
-        else if (NUMCOLS.has(w.col) && (dataRows.has(r) || w.kind === 'n')) s = (w.mark === 'nf' || w.mark === 'guess') ? ST.numY : (w.dec ? ST.dec : ST.num);
+        else if (NUMCOLS.has(w.col) && (dataRows.has(r) || w.kind === 'n')) s = w.mark === 'red' ? ST.numR : (w.mark === 'nf' || w.mark === 'guess') ? ST.numY : (w.dec ? ST.dec : ST.num);
         const sAttr = s ? ` s="${s}"` : '';
         let c;
         if (w.kind === 'n') c = `<c r="${w.cell}"${sAttr}><v>${w.v}</v></c>`;
@@ -621,8 +671,9 @@
     '⑧ 非不鏽鋼（SGP、HIVP、Nylon…）＝同尺寸 AP 管；mm 尺寸用 1/4" AP',
     '⑨ STICK 閥件：拆成 Ball／Diaphragm Valve＋PRV＋PI 加總（推測・待確認，黃底）',
     '⑩ 還是找不到 → 參考 3 月報價：成本 ＝ 単価 ÷ Z7(1.8)，報價 ＝ 成本 × Z8(1.6)',
-    '⑪ 黃底 ＝ 3 月也沒有或推測，請人工確認（原因在 R 欄）',
-    '⑫ 每格的出處、比對的儲存格、對照表、判斷基準 → 另一個「出處」Excel'
+    '⑪ STICK 閥件先找台灣過去報價（日期新的優先）；全部都沒有 → 紅底「真的沒有」',
+    '⑫ 黃底 ＝ 3 月也沒有或推測，請人工確認（原因在 R 欄）',
+    '⑬ 每格的出處、比對的儲存格、對照表、判斷基準 → 另一個「出處」Excel'
   ];
 
   // 問題分類：找不到／推測的原因分大類，同一類問一次就好
@@ -661,7 +712,7 @@
       let e = m.get(key);
       if (!e) {
         const c = catOf(l);
-        e = { 狀態: nf ? '找不到' : guess ? '推測' : l.結果 === '相近尺寸' ? '找到（相近尺寸）' : l.結果 === '參考3月報價' ? '參考3月報價' : '找到', 問題分類: c ? CATS[c][0] : '',
+        e = { 狀態: nf ? '找不到' : guess ? '推測' : l.結果 === '相近尺寸' ? '找到（相近尺寸）' : l.結果 === '參考3月報價' ? '參考3月報價' : l.結果 === '台灣過去報價' ? '台灣過去報價' : '找到', 問題分類: c ? CATS[c][0] : '',
           客戶項目: (/^SUD/i.test(l.項目) ? 'STICK 閥件' : l.項目) + (part ? '（' + part + '）' : ''), 客戶寫法: l.計算表規格,
           我方品名: nf ? '（單價表沒有）' : l.品名規格,
           '原因・出處': nf ? l.說明 : judge(l) + '｜' + ref(l), 出現列數: 0, 計算表列: [] };
@@ -728,7 +779,7 @@
   // 出處檔
   function sourceBook(XLSX, log, gaps) {
     const cmpCells = l => l.比對儲存格 || (/^(Pipe|Fittings)$/.test(l.項目) ? `E${l.計算表列}、H${l.計算表列}、I${l.計算表列}、J${l.計算表列}` : l.說明 === '下包報價' ? `A${l.計算表列}、D${l.計算表列}` : `H${l.計算表列}、K${l.計算表列}`);
-    const st = l => l.結果 === '找不到' ? '找不到' : l.結果 === '推測・待確認' ? '推測' : l.結果 === '相近尺寸' ? '找到（相近尺寸）' : l.結果 === '參考3月報價' ? '參考3月報價' : '找到';
+    const st = l => l.結果 === '找不到' ? (/^真的沒有/.test(l.說明 || '') ? '真的沒有' : '找不到') : l.結果 === '推測・待確認' ? '推測' : l.結果 === '相近尺寸' ? '找到（相近尺寸）' : l.結果 === '參考3月報價' ? '參考3月報價' : l.結果 === '台灣過去報價' ? '台灣過去報價' : '找到';
     const row = l => ({ 列: l.計算表列, POU: l.POU, 項目: l.項目, 規格: l.計算表規格, 比對儲存格: cmpCells(l), 狀態: st(l), 問題分類: catOf(l) ? CATS[catOf(l)][0] : '', 說明: l.說明, '出處（單價表）': ref(l), 其他候選: l.其他候選 || '' });
     const wb = XLSX.utils.book_new();
     const add = (rows, name, cols, wrap) => {
@@ -745,6 +796,6 @@
     return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
   }
 
-  root.QuoteEngine = { DEFAULTS, checks, systemOf, vendorSystem, sourceBook, loadPriceTable, readCalc, readVendor, plan, writeBack, settingsWrites, fmtDate, readOldQuote };
+  root.QuoteEngine = { DEFAULTS, checks, systemOf, vendorSystem, sourceBook, loadPriceTable, readCalc, readVendor, plan, writeBack, settingsWrites, fmtDate, readOldQuote, readTwQuotes };
   if (typeof module !== 'undefined') module.exports = root.QuoteEngine;
 })(typeof window !== 'undefined' ? window : globalThis);

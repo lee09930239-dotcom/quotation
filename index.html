@@ -75,7 +75,7 @@ li{margin:4px 0;font-size:14px}
 </head>
 <body><div class="wrap">
 <header><img src="icon.svg" alt=""><div><h1 data-t="title">報價單自動填入</h1></div></header>
-<div class="bar"><span><span data-t="ver">版本</span> <b id="ver">1.2.0</b></span>
+<div class="bar"><span><span data-t="ver">版本</span> <b id="ver">1.2.1</b></span>
   <button class="pill" id="upd" data-t="upd">更新版本</button>
   <button class="pill" id="lang">日本語</button>
   <span id="updmsg"></span></div>
@@ -86,6 +86,7 @@ li{margin:4px 0;font-size:14px}
   <label class="file" id="lq"><div class="ic">📄</div><div><b data-t="fq">客戶報價單（必填）</b><span data-t="fqx">要有「計算表」分頁</span></div><input type="file" id="fq" accept=".xlsx"></label>
   <label class="file" id="lv"><div class="ic">👷</div><div><b data-t="fv">下包報價（選填・可多家）</b><span data-t="fvx">只用跟報價單同工程類型的檔（看檔名／H5）；同類型多家取最便宜</span></div><input type="file" id="fv" accept=".xlsx" multiple></label>
   <label class="file" id="lo"><div class="ic">🗂</div><div><b data-t="fo">3 月舊報價（選填）</b><span data-t="fox">單價表找不到的項目參考它：成本＝當時單價÷1.8，報價＝成本×1.6</span></div><input type="file" id="fo" accept=".xlsx"></label>
+  <label class="file" id="lt"><div class="ic">🇹🇼</div><div><b data-t="ft">台灣過去報價（選填・可多份）</b><span data-t="ftx">STICK 閥件先從這裡找（日期新的優先）；都沒有就紅底「真的沒有」</span></div><input type="file" id="ft" accept=".xlsx" multiple></label>
   <div class="note" data-t="local">檔案只在這台裝置的瀏覽器裡處理，不會上傳。</div>
 </section>
 
@@ -156,11 +157,12 @@ li{margin:4px 0;font-size:14px}
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="engine.js"></script>
 <script>
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const JA = {
   ver: 'バージョン', upd: '更新', title: '見積書 自動入力', h1: 'ファイルを入れる',
   fp: '台湾本社 購入単価表（必須）', fpx: '例：2026採購10月份單價表.xlsx',
   fq: '客先見積書（必須）', fqx: '「計算表」シートが必要',
+  ft: '台湾の過去見積（任意・複数可）', ftx: 'STICK バルブはまずここから（新しい日付優先）。どこにもなければ赤色「真的沒有」',
   fo: '3 月の旧見積（任意）', fox: '単価表にない項目に使用：原価＝当時単価÷1.8、見積＝原価×1.6',
   fv: '下請け見積（任意・複数可）', fvx: '見積書と同じ工事種別のファイルだけ使用（ファイル名／H5）。同種別で複数社なら最安',
   local: 'ファイルはこの端末のブラウザ内だけで処理し、アップロードしません。',
@@ -217,14 +219,14 @@ function ready() { $('go').disabled = !(files.p && files.q); }
 function bind(inp, lab, key) {
   $(inp).addEventListener('change', e => {
     const fs = [...e.target.files]; if (!fs.length) return;
-    files[key] = key === 'v' ? fs : fs[0]; $(lab).classList.add('ok'); $(lab).querySelector('.ic').textContent = '✓';
+    files[key] = (key === 'v' || key === 't') ? fs : fs[0]; $(lab).classList.add('ok'); $(lab).querySelector('.ic').textContent = '✓';
     $(lab).querySelector('span').textContent = fs.map(f => f.name).join('、');
     ready();
   });
 }
 $('lang').addEventListener('click', () => { LANG = LANG === 'ja' ? 'zh' : 'ja'; try { localStorage.setItem('lang', LANG); } catch (e) {} applyLang(); });
 applyLang();
-bind('fp', 'lp', 'p'); bind('fq', 'lq', 'q'); bind('fv', 'lv', 'v'); bind('fo', 'lo', 'o');
+bind('fp', 'lp', 'p'); bind('fq', 'lq', 'q'); bind('fv', 'lv', 'v'); bind('fo', 'lo', 'o'); bind('ft', 'lt', 't');
 const buf = f => f.arrayBuffer().then(b => new Uint8Array(b));
 // 防呆提醒：列出要注意的事，讓人選繼續或取消
 function ask(title, msgs, yes, no) {
@@ -263,6 +265,7 @@ $('go').addEventListener('click', async () => {
       if (calc.system && sys && sys !== calc.system) { skippedV.push(`${f.name}（${sys}）`); continue; }
       used.push(f.name); vendor = E.readVendor(XLSX, d, f.name, vendor);
     }
+    if (files.t) { const l = []; for (const f of files.t) l.push({ data: await buf(f), name: f.name }); cfg.tw = E.readTwQuotes(XLSX, l); }
     if (files.o) cfg.old = E.readOldQuote(XLSX, await buf(files.o), files.o.name);
     msg(T('比對中…', '照合中…')); await tick();
     const p = E.plan(calc, items, vendor, cfg);
@@ -281,8 +284,9 @@ $('go').addEventListener('click', async () => {
     const sysNote = calc.system ? `<div>${T('工程類型', '工事種別')}：<b>${calc.system}</b></div>` : '';
     const vNote = skippedV.length ? `<div class="warn">${T('工程類型不同、沒有用的下包檔：', '工事種別が違うため使わなかった下請けファイル：')}${skippedV.join('、')}</div>` : '';
     const oNote = c.old ? `<div>${T(`參考 3 月報價 ${c.old} 格（成本÷1.8×1.6，R 欄有寫）`, `3 月見積を参照 ${c.old} セル（R 列に記載）`)}</div>` : (files.o ? '' : `<div>${T('沒放 3 月舊報價，找不到的維持黃底', '3 月見積なし、未検出は黄色のまま')}</div>`);
+    const tNote = (c.tw || c.red) ? `<div>${T(`STICK 從台灣過去報價找到 ${c.tw || 0} 格；紅底「真的沒有」${c.red || 0} 格`, `STICK 台湾過去見積から ${c.tw || 0} セル、赤色「なし」${c.red || 0} セル`)}</div>` : '';
     const gNote = c.guess ? `<div class="warn">${T(`STICK 閥件 ${c.guess} 格是推測（黃底、R 欄寫比對了哪些格子），請找 Ethan／Calvin 確認`, `STICK バルブ ${c.guess} セルは推定（黄色・R 列に照合セル）、要確認`)}</div>` : '';
-    $('sub').innerHTML = sysNote + `<div>${T('已有值沒覆蓋', '既存値のため未上書き')} ${c.skipped}${vendor ? '' : T('・沒放下包報價，人工費欄空著', '・下請け見積なし、工事費欄は空欄')}</div>` + vNote + oNote + gNote + multNote;
+    $('sub').innerHTML = sysNote + `<div>${T('已有值沒覆蓋', '既存値のため未上書き')} ${c.skipped}${vendor ? '' : T('・沒放下包報價，人工費欄空著', '・下請け見積なし、工事費欄は空欄')}</div>` + vNote + oNote + tNote + gNote + multNote;
     $('dl').innerHTML = `<a href="${url1}" download="${base}_自動填入.xlsx">${T('下載填好的報價單', '入力済み見積書をダウンロード')}</a>` +
       `<a class="alt" href="${url2}" download="${base}_出處與待確認.xlsx">${T('下載出處・對照表・判斷基準', '出典・対照表・判断基準をダウンロード')}</a>`;
     $('out').hidden = false; msg(T('完成。往上看結果和下載', '完了。上の結果からダウンロード'));
