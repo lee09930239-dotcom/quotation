@@ -309,7 +309,7 @@
       rows.push({
         r, pou: String(pou), type: String(pou).split(' ')[0], cat: val(r, 2), item, fixed,
         desc, spec: parseSpec(desc, val(r, 7), val(r, 8), val(r, 9)), len: val(r, 10), qty: val(r, 11),
-        has: { N: filled(r, 13), R: filled(r, 17), X: filled(r, 23), Y: filled(r, 24), Z: filled(r, 25), AA: filled(r, 26) }
+        nNum: (x => x && !x.f && typeof x.v === 'number' ? x.v : null)(get(r, 13)), has: { N: filled(r, 13), R: filled(r, 17), X: filled(r, 23), Y: filled(r, 24), Z: filled(r, 25), AA: filled(r, 26) }
       });
     }
     // 參數區空著、或是之前用這個工具寫進去的（可以重跑）
@@ -513,12 +513,22 @@
         if (!parts.length) log.push(Object.assign({}, base, { 結果: '填入', 說明: `${sp.size} ${sp.fin}：1/2" 以上不用 Union、3/4" 未滿不用彎頭 → 配件 0` }));
         for (const p of parts) log.push(Object.assign({}, base, { 結果: forced ? '比照類似品項' : p[4] ? '相近尺寸' : (p[1].length > 1 ? '多筆，已取一筆' : '填入'), 說明: `${p[0]} × ${p[3]}／組 × ${setTxt}` + (p[4] ? `；相近尺寸 ${p[4]} 代替` : ''), 其他候選: others(p[1]) }, src(p[1][0])));
       } else if (row.item === 'Support & piping clamp') {
-        if (row.has.AA) { skip('報價欄已有值，未覆蓋'); continue; }
-        const len = parseFloat(String(row.len || '').replace(/M$/i, ''));
-        if (!isFinite(len) || len <= 0) { mark('長度不明，Support 請人工填'); continue; }
-        writes.push({ cell: 'AA' + r, kind: 'f', v: len === 24 ? SUP : `ROUND(${SUP}/24*${len},0)` });
-        if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `AA${r}*0.7` }); // Calvin 12/3：成本＝報價 ×0.7（80,000 → 56,000），成本一定要有
-        C.filled++; log.push(Object.assign({}, base, { 結果: '填入', 說明: `Support 報價 = 24m 點的固定值（Z12）× ${len}/24 m；成本 = 報價 × 0.7` }));
+        // Calvin 12/3：報價一律 80,000（Z12）；已經有其他數字的照用；成本＝報價 ×0.7（80,000 → 56,000），成本一定要有
+        if (row.has.AA) {
+          if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `AA${r}*0.7` });
+          if (!row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: 'Support：報價沿用已填數字；成本 ＝ 報價 × 0.7' });
+          C.filled++; log.push(Object.assign({}, base, { 結果: '填入', 說明: 'Support 報價沿用已填數字，成本 = 報價 × 0.7' })); continue;
+        }
+        if (row.nNum != null) {
+          writes.push({ cell: 'AA' + r, kind: 'n', v: row.nNum });
+          if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `AA${r}*0.7` });
+          if (!row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: `Support：報價沿用 N 欄已填的 ${row.nNum}；成本 ＝ 報價 × 0.7` });
+          C.filled++; log.push(Object.assign({}, base, { 結果: '填入', 說明: `Support 報價沿用 N 欄 ${row.nNum}，成本 = 報價 × 0.7` })); continue;
+        }
+        writes.push({ cell: 'AA' + r, kind: 'f', v: SUP });
+        if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `AA${r}*0.7` });
+        if (!row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: `Support：無個別依據 → 報價 ${cfg.support.toLocaleString()}（Z12）；成本 ＝ 報價 × 0.7（${Math.round(cfg.support * 0.7).toLocaleString()}）` });
+        C.filled++; log.push(Object.assign({}, base, { 結果: '填入', 說明: `Support 無個別依據：報價 = Z12（${cfg.support}），成本 = 報價 × 0.7` }));
       } else if (row.item === 'Design/Isometrics') {
         if (row.has.Z) { skip('日本成本欄已有值，未覆蓋'); continue; }
         const a = sizeToA(sp.size) || 25, k = Math.max(1, Math.round(a / 25 * 100) / 100);
@@ -752,7 +762,7 @@
     '　　沒有的尺寸用相近尺寸（先大一號）；雙套管・異徑管 ＝ 兩支相加',
     '④ Fittings 每組：1/2" 未滿 BA/AP ＝ Union × 4；EP ＝ (Gland＋Nut＋Gasket) × 3',
     '　　3/4" 以上加 90° Elbow × Z14（雙套 ×2）；Y ＝ 長度 ÷ Z15(12m) 進位',
-    '⑤ Support：報價 24m 點 ＝ Z12（其他長度按米換算），成本 ＝ 報價 × 0.7',
+    '⑤ Support：報價 ＝ Z12（80,000，已有其他數字就照用），成本 ＝ 報價 × 0.7（56,000）',
     '⑥ 設計：25A 以下 ＝ Z13；以上按 A 數等比（50A × 2、100A × 4）',
     '⑦ 焊接・測試・管理・交通住宿 ＝ 同工程類型的下包報價（多家取最便宜）',
     '⑧ 非不鏽鋼（SGP、HIVP、Nylon…）＝同尺寸 AP 管；mm 尺寸用 1/4" AP',
