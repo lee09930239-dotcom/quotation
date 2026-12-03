@@ -429,9 +429,9 @@
         if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `X${r}*Y${r}*${RATE}*${SHIP}` });
         if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${MULT}` });
         const detail = got.map(g => `${g[0]}${g[2] > 1 ? '×' + g[2] : ''}＝單價表第${g[1][0].row}列「${g[1][0].name}」${g[1][0].price}（${g[1][0].vendor} ${fmtDate(g[1][0].date)}）`).join('＋');
-        if (!row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: `【推測・待確認】${cmp}；${st.hp ? 'HIGH PURITY→EP＋VCR' : '一般→BA＋SWG'}；${detail}` });
-        C.filled++; C.guess = (C.guess || 0) + 1;
-        for (const g of got) log.push(Object.assign({}, base, { 結果: '推測・待確認', 說明: `STICK ${g[0]} × ${g[2]}（${st.hp ? 'HIGH PURITY→EP＋VCR' : '一般→BA＋SWG'}；同品名取最常買→最新）`, 比對儲存格: `E${r}、H${r}`, 其他候選: others(g[1]) }, src(g[1][0])));
+        if (!row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: `【比照類似品項】單價表、3 月報價、台灣過去報價皆無此閥件組，依組成零件（${st.hp ? 'HIGH PURITY 用 EP＋VCR' : '一般用 BA＋SWG'}）之台灣實際採購價加總計價。根據：${detail}` });
+        C.filled++; C.forced = (C.forced || 0) + 1;
+        for (const g of got) log.push(Object.assign({}, base, { 結果: '比照類似品項', 說明: `STICK ${g[0]} × ${g[2]}（${st.hp ? 'HIGH PURITY→EP＋VCR' : '一般→BA＋SWG'}；同品名取最常買→最新）`, 比對儲存格: `E${r}、H${r}`, 其他候選: others(g[1]) }, src(g[1][0])));
         continue;
       }
       if (row.item === 'Pipe') {
