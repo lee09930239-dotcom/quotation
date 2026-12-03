@@ -517,7 +517,8 @@
         const len = parseFloat(String(row.len || '').replace(/M$/i, ''));
         if (!isFinite(len) || len <= 0) { mark('長度不明，Support 請人工填'); continue; }
         writes.push({ cell: 'AA' + r, kind: 'f', v: len === 24 ? SUP : `ROUND(${SUP}/24*${len},0)` });
-        C.filled++; log.push(Object.assign({}, base, { 結果: '填入', 說明: `Support = 24m 點的固定值（Z12）× ${len}/24 m` }));
+        if (free('Z')) writes.push({ cell: 'Z' + r, kind: 'f', v: `AA${r}*0.7` }); // Calvin 12/3：成本＝報價 ×0.7（80,000 → 56,000），成本一定要有
+        C.filled++; log.push(Object.assign({}, base, { 結果: '填入', 說明: `Support 報價 = 24m 點的固定值（Z12）× ${len}/24 m；成本 = 報價 × 0.7` }));
       } else if (row.item === 'Design/Isometrics') {
         if (row.has.Z) { skip('日本成本欄已有值，未覆蓋'); continue; }
         const a = sizeToA(sp.size) || 25, k = Math.max(1, Math.round(a / 25 * 100) / 100);
@@ -751,7 +752,7 @@
     '　　沒有的尺寸用相近尺寸（先大一號）；雙套管・異徑管 ＝ 兩支相加',
     '④ Fittings 每組：1/2" 未滿 BA/AP ＝ Union × 4；EP ＝ (Gland＋Nut＋Gasket) × 3',
     '　　3/4" 以上加 90° Elbow × Z14（雙套 ×2）；Y ＝ 長度 ÷ Z15(12m) 進位',
-    '⑤ Support：24m 點 ＝ Z12，其他長度按米換算',
+    '⑤ Support：報價 24m 點 ＝ Z12（其他長度按米換算），成本 ＝ 報價 × 0.7',
     '⑥ 設計：25A 以下 ＝ Z13；以上按 A 數等比（50A × 2、100A × 4）',
     '⑦ 焊接・測試・管理・交通住宿 ＝ 同工程類型的下包報價（多家取最便宜）',
     '⑧ 非不鏽鋼（SGP、HIVP、Nylon…）＝同尺寸 AP 管；mm 尺寸用 1/4" AP',
