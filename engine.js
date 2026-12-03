@@ -291,6 +291,7 @@
 
   function colLetter(n) { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = (n - 1 - m) / 26 | 0; } return s; }
 
+  const SERIAL_ITEM = { '1.1': 'Pipe', '1.2': 'Fittings', '1.3': 'Support & piping clamp', '2.1': 'Design/Isometrics', '2.2': 'Labor for welding and/or connecting', '2.3': 'Labor for testing', '3.1': 'Management Fee', '3.2': 'Travel/Accommodation' };
   function readCalc(XLSX, data) {
     const wb = XLSX.read(data, { type: 'array', cellFormula: true });
     if (!wb.Sheets[CALC_SHEET]) throw new Error('報價單裡找不到「計算表」分頁');
@@ -302,9 +303,12 @@
     const rows = [];
     for (let r = FIRST_ROW; r <= range.e.r + 1; r++) {
       const pou = val(r, 0); if (!pou) continue;
+      // 客戶檔偶爾把規格寫進 D 欄（例：INT 1-44 的 D＝「4mm-xxx-NYLON」）→ 依編號推回項目，D 當規格
+      let item = String(val(r, 3) || ''), desc = val(r, 4), fixed = null;
+      if (/-xxx-/.test(item) && SERIAL_ITEM[String(val(r, 1))]) { fixed = item; desc = item; item = SERIAL_ITEM[String(val(r, 1))]; }
       rows.push({
-        r, pou: String(pou), type: String(pou).split(' ')[0], cat: val(r, 2), item: String(val(r, 3) || ''),
-        desc: val(r, 4), spec: parseSpec(val(r, 4), val(r, 7), val(r, 8), val(r, 9)), len: val(r, 10), qty: val(r, 11),
+        r, pou: String(pou), type: String(pou).split(' ')[0], cat: val(r, 2), item, fixed,
+        desc, spec: parseSpec(desc, val(r, 7), val(r, 8), val(r, 9)), len: val(r, 10), qty: val(r, 11),
         has: { N: filled(r, 13), R: filled(r, 17), X: filled(r, 23), Y: filled(r, 24), Z: filled(r, 25), AA: filled(r, 26) }
       });
     }
@@ -397,6 +401,7 @@
       if (nonSus) sp = Object.assign({}, sp, { mat: 'SUS*', fin: 'AP', nonSus: true }, /mm$/.test(sp.size || '') ? { size: '1/4"', mmSize: sp.size } : {});
       const notes = [];
       if (nonSus) notes.push(sp.mmSize ? `非不鏽鋼 ${sp.mmSize} → 用最小的 AP 管（1/4"）` : `非不鏽鋼 → 比照同尺寸 AP 管價格（${String(row.desc).split('-xxx-').pop()}）`);
+      if (row.fixed) notes.push(`客戶檔此列 D 欄寫的是規格「${row.fixed}」，依編號 ${row.item ? '視為 ' + row.item : ''} 計價`);
       const nsNote = () => { if (notes.length && !row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: notes.join('；') }); };
       const free = k => !row.has[k];
       const skip = (why) => { C.skipped++; log.push(Object.assign({}, base, { 結果: '略過', 說明: why })); };
@@ -530,6 +535,15 @@
         C.filled++; if (many) C.multi++;
         log.push(Object.assign({}, base, { 結果: many ? '多家下包，已取最便宜' : '填入', 說明: '下包報價', 廠商: v.file, 單價: v.price, 下包檔位置: v.where,
           其他候選: vs.slice(1).map(o => `${o.price}（${o.where}）`).join('；') }));
+      } else {
+        if (row.has.Z || row.has.AA) { skip('已有值，未覆蓋'); continue; }
+        if (row.type === 'STICK' && row.item === 'Fitting') { // 3 月報價所有 STICK 的 Fitting 都是 0（含在 Pipe 列）→ 比照
+          writes.push({ cell: 'Z' + r, kind: 'f', v: '0' }); if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: '0' });
+          if (!row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: '比照 3 月報價：STICK 的配件費用含在同組 Pipe 列，此列 0' });
+          C.filled++; C.old = (C.old || 0) + 1; log.push(Object.assign({}, base, { 結果: '參考3月報價', 說明: 'STICK 配件含在 Pipe 列（3 月報價所有 STICK 的 Fitting 都是 0）' }));
+          continue;
+        }
+        mark(`「${row.item}」沒有計價規則`);
       }
 
       function res(c, what) {
@@ -547,6 +561,14 @@
             if (!row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: `閥件價格含在 Pipe 列（同 3 月報價：${o.sheet} 第 ${o.row} 列為 0，第 ${pp.row} 列 Pipe 単価 ${pp.n}）` });
             C.filled++; C.old = (C.old || 0) + 1;
             log.push(Object.assign({}, base, { 結果: '參考3月報價', 說明: `閥件價格含在 Pipe 列（3 月報價 ${o.sheet} 第 ${o.row} 列為 0，閥件＋配管算在第 ${pp.row} 列 Pipe 単価 ${pp.n}）`, 下包檔位置: `${o.file} ${o.sheet} 第 ${pp.row} 列` }));
+            return;
+          }
+          if (free('Z')) { // 3 月報價這一列本來就是 0（費用含在同組其他項目）→ 比照填 0
+            writes.push({ cell: 'Z' + r, kind: 'f', v: '0' });
+            if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: '0' });
+            if (!row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: `比照 3 月報價：此項目 3 月報價亦為 0（費用含在同組 Pipe 等項目；${o.sheet} 第 ${o.row} 列）` });
+            C.filled++; C.old = (C.old || 0) + 1;
+            log.push(Object.assign({}, base, { 結果: '參考3月報價', 說明: `3 月報價此列為 0（${o.sheet} 第 ${o.row} 列），費用含在同組其他項目`, 下包檔位置: `${o.file} ${o.sheet} 第 ${o.row} 列` }));
             return;
           }
           o = null;
