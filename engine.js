@@ -136,7 +136,7 @@
     const map = new Map();
     for (let i = FIRST_ROW - 1; i < rows.length; i++) {
       const x = rows[i]; if (!x || !x[0] || !x[3]) continue;
-      const n = +x[13]; if (!isFinite(n) || n <= 0) continue;
+      const n = +x[13]; if (!isFinite(n) || n < 0) continue; // 0 也留著：3 月 STICK 閥件列是 0，價格算在 Pipe 列
       const o = { n, row: i + 1, sheet: sn, file: name || '', unit: String(x[12] || '') };
       const k1 = `${x[3]}|${x[4]}|${x[10]}`, k2 = `${x[3]}|${x[4]}`;
       if (!map.has(k1)) map.set(k1, o); if (!map.has(k2)) map.set(k2, o);
@@ -496,7 +496,20 @@
         log.push(Object.assign({}, base, { 結果: c.length > 1 ? '多筆，已取一筆' : '填入', 說明: what, 其他候選: others(c) }, src(c[0])));
       }
       function mark(why, parts, cmp) {
-        const o = OLD && (OLD.get(`${row.item}|${row.desc}|${row.len}`) || OLD.get(`${row.item}|${row.desc}`));
+        let o = OLD && (OLD.get(`${row.item}|${row.desc}|${row.len}`) || OLD.get(`${row.item}|${row.desc}`));
+        if (o && o.n === 0) {
+          // 3 月的做法：STICK 閥件列填 0，閥件＋配管的材料價都算在同一 POU 的 Pipe 列。我們的 Pipe 列已參考那個價，這列填 0 避免重複
+          const pp = row.type === 'STICK' && (OLD.get(`Pipe|${row.desc}|${row.len}`) || OLD.get(`Pipe|${row.desc}`));
+          if (pp && pp.n > 0 && free('Z')) {
+            writes.push({ cell: 'Z' + r, kind: 'f', v: '0' });
+            if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: '0' });
+            if (!row.has.R) writes.push({ cell: 'R' + r, kind: 's', v: `閥件價格含在 Pipe 列（同 3 月報價：${o.sheet} 第 ${o.row} 列為 0，第 ${pp.row} 列 Pipe 単価 ${pp.n}）` });
+            C.filled++; C.old = (C.old || 0) + 1;
+            log.push(Object.assign({}, base, { 結果: '參考3月報價', 說明: `閥件價格含在 Pipe 列（3 月報價 ${o.sheet} 第 ${o.row} 列為 0，閥件＋配管算在第 ${pp.row} 列 Pipe 単価 ${pp.n}）`, 下包檔位置: `${o.file} ${o.sheet} 第 ${pp.row} 列` }));
+            return;
+          }
+          o = null;
+        }
         if (o && free('Z')) {
           writes.push({ cell: 'Z' + r, kind: 'f', v: `${o.n}/${OLDR}` });
           if (free('AA')) writes.push({ cell: 'AA' + r, kind: 'f', v: `Z${r}*${OLDM}` });
