@@ -75,7 +75,7 @@ li{margin:4px 0;font-size:14px}
 </head>
 <body><div class="wrap">
 <header><img src="icon.svg" alt=""><div><h1 data-t="title">報價單自動填入</h1></div></header>
-<div class="bar"><span><span data-t="ver">版本</span> <b id="ver">1.2.3</b></span>
+<div class="bar"><span><span data-t="ver">版本</span> <b id="ver">1.2.4</b></span>
   <button class="pill" id="upd" data-t="upd">更新版本</button>
   <button class="pill" id="lang">日本語</button>
   <span id="updmsg"></span></div>
@@ -155,9 +155,9 @@ li{margin:4px 0;font-size:14px}
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-<script src="engine.js?v=1.2.3"></script>
+<script src="engine.js?v=1.2.4"></script>
 <script>
-const VERSION = '1.2.3';
+const VERSION = '1.2.4';
 const JA = {
   ver: 'バージョン', upd: '更新', title: '見積書 自動入力', h1: 'ファイルを入れる',
   fp: '台湾本社 購入単価表（必須）', fpx: '例：2026採購10月份單價表.xlsx',
@@ -284,9 +284,10 @@ $('go').addEventListener('click', async () => {
     const sysNote = calc.system ? `<div>${T('工程類型', '工事種別')}：<b>${calc.system}</b></div>` : '';
     const vNote = skippedV.length ? `<div class="warn">${T('工程類型不同、沒有用的下包檔：', '工事種別が違うため使わなかった下請けファイル：')}${skippedV.join('、')}</div>` : '';
     const oNote = c.old ? `<div>${T(`參考 3 月報價 ${c.old} 格（成本÷1.8×1.6，R 欄有寫）`, `3 月見積を参照 ${c.old} セル（R 列に記載）`)}</div>` : (files.o ? '' : `<div>${T('沒放 3 月舊報價，找不到的維持紅底', '3 月見積なし、未検出は赤色のまま')}</div>`);
+    const fNote = c.forced ? `<div>${T(`硬湊 ${c.forced} 格：3 月報價裡關鍵字最接近的一列（紅底，R 欄寫【硬湊】）`, `強引き当て ${c.forced} セル（赤色、R 列【硬湊】）`)}</div>` : '';
     const tNote = (c.tw || c.red) ? `<div>${T(`STICK 從台灣過去報價找到 ${c.tw || 0} 格；紅底「真的沒有」${c.red || 0} 格`, `STICK 台湾過去見積から ${c.tw || 0} セル、赤色「なし」${c.red || 0} セル`)}</div>` : '';
     const gNote = c.guess ? `<div class="warn">${T(`STICK 閥件 ${c.guess} 格是推測（紅底、R 欄寫比對了哪些格子），請找 Ethan／Calvin 確認`, `STICK バルブ ${c.guess} セルは推定（黄色・R 列に照合セル）、要確認`)}</div>` : '';
-    $('sub').innerHTML = sysNote + `<div>${T('已有值沒覆蓋', '既存値のため未上書き')} ${c.skipped}${vendor ? '' : T('・沒放下包報價，人工費欄空著', '・下請け見積なし、工事費欄は空欄')}</div>` + vNote + oNote + tNote + gNote + multNote;
+    $('sub').innerHTML = sysNote + `<div>${T('已有值沒覆蓋', '既存値のため未上書き')} ${c.skipped}${vendor ? '' : T('・沒放下包報價，人工費欄空著', '・下請け見積なし、工事費欄は空欄')}</div>` + vNote + oNote + fNote + tNote + gNote + multNote;
     $('dl').innerHTML = `<a href="${url1}" download="${base}_自動填入.xlsx">${T('下載填好的報價單', '入力済み見積書をダウンロード')}</a>` +
       `<a class="alt" href="${url2}" download="${base}_出處與待確認.xlsx">${T('下載出處・對照表・判斷基準', '出典・対照表・判断基準をダウンロード')}</a>`;
     $('out').hidden = false; msg(T('完成。往上看結果和下載', '完了。上の結果からダウンロード'));
